@@ -14,6 +14,7 @@ Like all custom FM-1 firmware, this was made with AI. I am not happy about it ei
   interactive panel with every control, page, macro, punch, engine and scene (source in `docs/manual/`). As PDFs, 11
   landscape A4 pages: [screen](docs/MONODRONE-manual.pdf) (dark) and [print](docs/MONODRONE-manual-print.pdf) (light).
 - **Try it:** the [browser emulator](https://monoeater.github.io/FM-1_Monodrone/emu/).
+- **I will do nothing good with your money:** [But I promise to try](https://ko-fi.com/michael_monoeater).
 
 Firmware identity: `FM-1_77` followed by the version (1.0 is `FM-1_77010000`).
 
