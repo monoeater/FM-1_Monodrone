@@ -3,7 +3,7 @@
   "author": "Michael Monoeater",
   "kinds": [ "synth", "drone"],
   "play": "https://monoeater.github.io/FM-1_Monodrone/emu/",
-  "image": "docs/img/screen.png",
+  "image": "docs/img/titlecard.png",
   "color": "#aae628",
   "sounds": "none",
   "cheat": "https://monoeater.github.io/FM-1_Monodrone/manual/",
