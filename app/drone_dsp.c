@@ -544,6 +544,20 @@ static float dl_floor = 0.15f, dl_pm = 1.0f, dl_bend = 1.0f, dl_hard, dl_click, 
 static int32_t dl_left, dl_mode;
 static uint32_t dl_hw;
 static float mtrim = 1.0f, mt_want = 1.0f;                /* the MACROs' level held: ROT, SPACE and WEIGHT turned up are louder */
+/* output leveller (2026-12-01, v1.6): MONODRONE's level matched to MONOEATER.NOISE's and HARSH's at full volume */
+static float ol_lp, ol_env, ol_g = 1.0f;
+#ifndef OUT_LIFT
+#define OUT_LIFT 1.33f                   /* +2.5 dB */
+#endif
+#ifndef OUT_CEIL
+#define OUT_CEIL 0.45f                   /* loud passages held to this */
+#endif
+#ifndef MT_K
+#define MT_K 0.25f                       /* the MACROs' own trims, softened: the leveller does most of it now */
+#endif
+#ifndef SCR_K
+#define SCR_K 2.4f                       /* SCREAM held to this much of the layers' level (was 1.6: too quiet under the leveller) */
+#endif
 static wander_t wx[6];                                           /* the weather: four layers' K1, filter, space */
 static uint32_t shat_w, shat_len, shat_pos, shat_left, shat_reps, shat_live;
 static float shat_mix, shat_rev;
@@ -882,7 +896,7 @@ void dr_render(float *lr, uint32_t n)
     {
         float r = u7(E.macro[MC_ROT]), sp = u7(E.macro[MC_SPACE]);
         float ra = u7(E.macro[MC_RUNAWAY]), rf = u7(E.macro[MC_RUNOFF]), sv = j_starve;
-        mt_want = fm_exp2f(-(3.8f * r * r + 4.5f * sp * sp + 4.5f * ra * ra + 9.0f * rf * rf - 1.5f * sv) * (1.0f / 6.02f));
+        mt_want = fm_exp2f(-(MT_K * (3.8f * r * r + 4.5f * sp * sp + 4.5f * ra * ra + 9.0f * rf * rf) - 1.5f * sv) * (1.0f / 6.02f));
     }
     j_tangle = u7(E.macro[MC_TANGLE]);
     for (i = 0; i < 6; i++) wv[i] = j_wv[i] = wander(&wx[i], wrate * (0.7f + 0.15f * (float)i), bt, &rng_state);
@@ -1168,7 +1182,7 @@ void dr_render(float *lr, uint32_t n)
              * output (held to that, it would spiral down to nothing) */
             if (g_scr > 0.001f) {
                 scr_eout += (eout - scr_eout) * (eout > scr_eout ? 0.006f : 0.0008f);
-                float gm = clampf(1.6f * bus_env / (scr_eout + 1e-5f), 0.02f, 1.0f), gf = 1.0f + (gm - 1.0f) * g_scr;
+                float gm = clampf(SCR_K * bus_env / (scr_eout + 1e-5f), 0.02f, 1.0f), gf = 1.0f + (gm - 1.0f) * g_scr;
                 x[0] *= gf; x[1] *= gf;
             } else scr_eout = 0.0f;
         }
@@ -1409,6 +1423,17 @@ void dr_render(float *lr, uint32_t n)
         }
         mtrim += (mt_want - mtrim) * 0.0005f;
         oL *= mtrim; oR *= mtrim;
+        {   /* the output level: a fixed lift (OUT_LIFT), and loud passages held down to OUT_CEIL (mean |x|, highs above
+             * ~1.5 kHz counted double, as they sound louder: a squeal is held as hard as a wall of lows) */
+            float m = (oL + oR) * 0.5f;
+            ol_lp += (m - ol_lp) * 0.19f;
+            float d = fm_fabsf(m) + fm_fabsf(m - ol_lp);
+            ol_env += (d - ol_env) * (d > ol_env ? 0.003f : 0.00008f);
+            float t = ol_env * OUT_LIFT > OUT_CEIL ? OUT_CEIL / (ol_env * OUT_LIFT) : 1.0f;
+            ol_g += (t - ol_g) * (t < ol_g ? 0.002f : 0.00005f);
+            float g = OUT_LIFT * ol_g;
+            oL *= g; oR *= g;
+        }
         /* out: DC blocked, limited (a peak over 0.9 pulls the gain at once; back over ~150 ms) */
         for (uint32_t c = 0; c < 2; c++) {
             float v = c ? oR : oL, y = v - dc_x[c] + 0.9995f * dc_y[c];
@@ -1450,7 +1475,7 @@ void dr_render(float *lr, uint32_t n)
     }
     for (i = 0; i < 4; i++) FL(verb_lp[i]);
     for (i = 0; i < 2; i++) { FL(fl[i].ic1); FL(fl[i].ic2); FL(dc_x[i]); FL(dc_y[i]); FL(verb_out[i]); FL(dly_out[i]); FL(hold[i]); FL(void_lp[i]); }
-    FL(dly_lp); FL(dly_hp); FL(burn_eout); FL(hiss_crk); FL(sd_out); FL(pg_out); FL(pg_ref); FL(sd_hp); FL(verb_lvl); FL(scr_fb[0]); FL(scr_fb[1]); FL(wb_lp[0]); FL(wb_lp[1]);
+    FL(dly_lp); FL(dly_hp); FL(burn_eout); FL(hiss_crk); FL(sd_out); FL(pg_out); FL(pg_ref); FL(sd_hp); FL(ol_lp); FL(ol_env); FL(verb_lvl); FL(scr_fb[0]); FL(scr_fb[1]); FL(wb_lp[0]); FL(wb_lp[1]);
     /* the meters and the scope */
     {
         static float om;

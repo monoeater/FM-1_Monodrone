@@ -226,3 +226,10 @@ its own records (magic `MDNO`), so another firmware's data never confuses it.
 
 ## L33: HOME leaves FX mode
 - HOME tapped in FX mode: FX mode off (KEYS NOTES), the LAYER page; latched punches carry on. Test: homefx.txt.
+
+## L34: output level matched to MONOEATER.NOISE and HARSH (2026-12-01; release as v1.6)
+- An output leveller after the MACRO trim: +2.5 dB lift (OUT_LIFT 1.33), loud passages held to OUT_CEIL 0.45 (mean |x|,
+  highs counted double so squeals are held as hard as lows). MACRO trims softened (MT_K 0.25). SCREAM held to 2.4x the
+  layers' level (was 1.6; it fell 7 dB under the leveller).
+- K-weighted loudness, before -> after: defaults -12.0 -> -10.3; DRIVE+DIRT -8.7 -> -9.0; all macros + SCREAM -19.2 -> -9.4;
+  RUNAWAY alone -3.2 -> -8.3. NOISE sits at -8 to -10, HARSH at -7.4 to -10. All host tests pass.
