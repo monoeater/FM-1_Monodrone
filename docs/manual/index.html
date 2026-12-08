@@ -39,6 +39,10 @@ nav.top .links{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-wid
 nav.top .links::-webkit-scrollbar{display:none}
 nav.top .links a{font-family:var(--f-disp);font-weight:600;font-size:14px;letter-spacing:.1em;color:var(--dim);text-decoration:none;padding:6px 9px;border-radius:5px;white-space:nowrap}
 nav.top .links a:hover{color:var(--text);background:var(--raise)}
+nav.top .lang{margin-left:auto;display:flex;gap:2px;font-family:var(--f-disp);font-weight:700;font-size:13px;letter-spacing:.1em;flex:none}
+nav.top .lang a,nav.top .lang b{padding:4px 7px;border-radius:5px;text-decoration:none}
+nav.top .lang a{color:var(--dim)} nav.top .lang a:hover{color:var(--text);background:var(--raise)}
+nav.top .lang b{color:var(--bg);background:var(--tox)}
 
 /* hero */
 .hero{padding-block:44px 30px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:36px;align-items:center}
@@ -187,6 +191,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
   <div class="links">
     <a href="#explore">Panel</a><a href="#start">Start</a><a href="#playing">Playing</a><a href="#pages">Pages</a><a href="#macros">Macros</a><a href="#fx">FX</a><a href="#engines">Engines</a><a href="#scenes">Scenes</a><a href="#commands">All commands</a><a href="#lights">Lights</a><a href="#install">Install</a>
   </div>
+  <div class="lang" aria-label="Language"><b aria-current="true">EN</b><a href="id/" hreflang="id" lang="id">ID</a></div>
 </div></nav>
 
 <header class="wrap hero" id="top">
@@ -383,7 +388,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
   </div>
 </section>
 
-<footer><div class="wrap"><span>MONODRONE · a drone instrument for the M-VAVE FM-1</span><span><a href="../">Home</a> · <a href="../emu/">Try it in the browser</a> · PDF: <a href="../MONODRONE-manual.pdf">screen</a> / <a href="../MONODRONE-manual-print.pdf">print</a> · © 2026 Michael</span></div></footer>
+<footer><div class="wrap"><span>MONODRONE · a drone instrument for the M-VAVE FM-1</span><span><a href="../">Home</a> · <a href="../emu/">Try it in the browser</a> · PDF: <a href="../MONODRONE-manual.pdf">screen</a> / <a href="../MONODRONE-manual-print.pdf">print</a> · <a href="id/" hreflang="id">Bahasa Indonesia</a> · © 2026 Michael</span></div></footer>
 
 <script>
 (function(){

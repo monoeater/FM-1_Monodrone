@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Manual MONODRONE</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: one long dark page in the instrument's own colours; a live panel up top you click to learn, then reference sections. */
+:root{
+  --bg:#0a0b09; --panel:#14160f; --raise:#1c1f17; --line:#30342a; --ash:#8f9180; --text:#d6d2ba; --dim:#a9ab98;
+  --tox:#aae628; --rust:#e27022; --ice:#96c8c4; --rose:#e06a98; --body:#1e201a; --key:#d6d2ba; --bkey:#9a9a86;
+  --f-disp:'Barlow Semi Condensed','Arial Narrow',sans-serif; --f-body:'Barlow',system-ui,sans-serif; --f-mono:'IBM Plex Mono',ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box} img{max-width:100%;height:auto} [hidden]{display:none!important}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{background:var(--bg);color:var(--text);font:16px/1.55 var(--f-body);margin:0}
+a{color:var(--tox)} a:hover{color:var(--text)}
+:focus-visible{outline:2px solid var(--tox);outline-offset:2px}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--f-disp);font-weight:800;letter-spacing:.04em;text-wrap:balance;margin:0}
+h2{font-size:clamp(28px,4vw,40px);color:var(--tox);line-height:1}
+h3{font-size:19px;font-weight:700;letter-spacing:.08em;color:var(--ice)}
+p{margin:0;max-width:68ch}
+.k{font-family:var(--f-mono);font-weight:600;font-size:.78em;color:var(--bg);background:var(--text);border-radius:3px;padding:1px 5px;white-space:nowrap}
+.eyebrow{font-family:var(--f-disp);font-weight:600;font-size:13px;letter-spacing:.16em;color:var(--ash);text-transform:uppercase}
+.pix{image-rendering:pixelated;image-rendering:crisp-edges}
+
+/* nav */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+nav.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav.top .wrap{display:flex;align-items:center;gap:18px;height:52px}
+nav.top .brand{font-family:var(--f-disp);font-weight:800;font-size:20px;letter-spacing:.06em;color:var(--tox);text-decoration:none}
+nav.top .links{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-width:0}
+nav.top .links::-webkit-scrollbar{display:none}
+nav.top .links a{font-family:var(--f-disp);font-weight:600;font-size:14px;letter-spacing:.1em;color:var(--dim);text-decoration:none;padding:6px 9px;border-radius:5px;white-space:nowrap}
+nav.top .links a:hover{color:var(--text);background:var(--raise)}
+nav.top .lang{margin-left:auto;display:flex;gap:2px;font-family:var(--f-disp);font-weight:700;font-size:13px;letter-spacing:.1em;flex:none}
+nav.top .lang a,nav.top .lang b{padding:4px 7px;border-radius:5px;text-decoration:none}
+nav.top .lang a{color:var(--dim)} nav.top .lang a:hover{color:var(--text);background:var(--raise)}
+nav.top .lang b{color:var(--bg);background:var(--tox)}
+
+/* hero */
+.hero{padding-block:44px 30px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:36px;align-items:center}
+.hero>div:first-child{container-type:inline-size;min-width:0}
+.hero h1{font-size:clamp(36px,18cqi,92px);line-height:.86;color:var(--tox);white-space:nowrap}
+.hero .tagline{font-family:var(--f-disp);font-weight:700;font-size:clamp(17px,2vw,21px);letter-spacing:.14em;color:var(--rust);margin-top:14px}
+.hero .lede{margin-top:18px;color:var(--text);font-size:17px}
+.hero .facts{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:20px;font-family:var(--f-disp);font-weight:600;letter-spacing:.1em;font-size:14px;color:var(--ash)}
+.hero .facts b{color:var(--text);font-weight:700}
+.scope{border:1px solid var(--line);background:#000;position:relative}
+.anim{width:100%;aspect-ratio:240/88;background-size:100% 1200%;background-repeat:no-repeat;animation:frames 2.2s steps(12,jump-none) infinite}
+@keyframes frames{from{background-position:0 0}to{background-position:0 100%}}
+@media (prefers-reduced-motion:reduce){.anim{animation:none}}
+.scope .lbl{position:absolute;left:10px;top:10px;font-family:var(--f-mono);font-size:12px;color:var(--text);background:var(--bg);border:1px solid var(--text);padding:0 6px}
+.placebar{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.placebar button{font:600 12px var(--f-mono);letter-spacing:.06em;color:var(--dim);background:transparent;border:1px solid var(--line);border-radius:4px;padding:3px 8px;cursor:pointer}
+.placebar button[aria-pressed="true"]{color:var(--bg);background:var(--text);border-color:var(--text)}
+
+section{padding-block:56px 8px}
+section .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;border-bottom:2px solid var(--tox);padding-bottom:10px;margin-bottom:24px}
+section.fx .head{border-color:var(--rust)} section.fx h2{color:var(--rust)}
+
+/* explorer */
+.mods{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;align-items:center}
+.mods .eyebrow{margin-right:6px}
+.mods button{font:700 14px var(--f-disp);letter-spacing:.08em;color:var(--text);background:var(--raise);border:1.5px solid var(--line);border-radius:7px;padding:6px 12px;cursor:pointer}
+.mods button:hover{border-color:var(--ash)}
+.mods button[aria-pressed="true"]{background:var(--tox);color:var(--bg);border-color:var(--tox)}
+.mods button.fxm[aria-pressed="true"]{background:var(--rust);border-color:var(--rust)}
+.explore{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:22px;align-items:start}
+.panelbox{min-width:0}
+svg.panel{width:100%;height:auto;display:block;user-select:none}
+.ctl{cursor:pointer}
+.ctl .face{transition:stroke .12s,fill .12s}
+.ctl:hover .face,.ctl:focus-visible .face{stroke:var(--tox);stroke-width:6}
+.ctl.sel .face{stroke:var(--tox);stroke-width:8}
+.ctl.off{opacity:.28}
+.ctl.on .face{stroke:var(--tox)}
+.ctl:focus{outline:none}
+.hint{font-size:13px;color:var(--ash);margin-top:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.detail{position:sticky;top:72px}
+.detail .name{font-family:var(--f-disp);font-weight:800;font-size:30px;letter-spacing:.05em;line-height:1;color:var(--text)}
+.detail .what{color:var(--dim)}
+.acts{display:flex;flex-direction:column;gap:0}
+.act{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4}
+.act.hi{background:linear-gradient(90deg,color-mix(in srgb,var(--tox) 12%,transparent),transparent)}
+.g{font:600 11.5px var(--f-mono);letter-spacing:.04em;color:var(--ice);padding-top:2px}
+.act .g b{color:var(--tox);font-weight:600}
+.minitbl{width:100%;border-collapse:collapse;font-size:14px}
+.minitbl td{padding:4px 0;border-top:1px solid var(--line);vertical-align:top}
+.minitbl td:first-child{font:600 11.5px var(--f-mono);color:var(--ash);width:96px;padding-top:6px}
+
+/* generic lists */
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;counter-reset:s}
+.step{display:flex;flex-direction:column;gap:6px;padding-top:12px;border-top:2px solid var(--line)}
+.step .n{font:800 34px var(--f-disp);color:var(--tox);line-height:1}
+.prose{display:flex;flex-direction:column;gap:12px}
+.prose h3{margin-top:8px}
+.row{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45}
+.row:last-child{border-bottom:1px solid var(--line)}
+.row .l{font-family:var(--f-disp);font-weight:700;letter-spacing:.06em;color:var(--ice)}
+.shot{width:100%;max-width:240px;aspect-ratio:1;border:1px solid var(--line);display:block}
+.pagecard{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px}
+.pagecard .shots{display:flex;flex-direction:column;gap:8px}
+.btnchip{display:inline-flex;align-items:center;justify-content:center;min-width:64px;height:36px;padding:0 10px;border-radius:7px;background:var(--raise);border:1.5px solid var(--line);font:700 15px var(--f-disp);letter-spacing:.06em;color:var(--text)}
+.pg{margin-top:6px}
+.pg .pn{font-family:var(--f-disp);font-weight:700;font-size:16px;letter-spacing:.1em;color:var(--tox);margin-bottom:2px}
+.kt{width:100%;border-collapse:collapse;font-size:14.5px}
+.kt td{padding:5px 8px 5px 0;border-top:1px solid var(--line);vertical-align:top;line-height:1.4}
+.kt td.kn{font:600 12px var(--f-mono);color:var(--ice);width:84px;padding-top:7px;overflow-wrap:anywhere}
+.kt td.kr{font:500 12px var(--f-mono);color:var(--ash);width:116px;padding-top:7px;text-align:right;overflow-wrap:anywhere}
+.kt{table-layout:fixed}
+.tblwrap{overflow-x:auto}
+table.big{width:100%;border-collapse:collapse;font-size:15px;min-width:620px}
+table.big th{text-align:left;font:600 12px var(--f-disp);letter-spacing:.14em;color:var(--ash);text-transform:uppercase;padding:6px 10px 6px 0;border-bottom:1px solid var(--line)}
+table.big td{padding:8px 10px 8px 0;border-top:1px solid var(--line);vertical-align:top;line-height:1.4}
+.en{font-family:var(--f-disp);font-weight:700;font-size:17px;letter-spacing:.06em}
+.mono{font:500 12.5px var(--f-mono);color:var(--ice)}
+.scenes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.scene{display:flex;flex-direction:column;gap:6px;background:transparent;border:0;padding:0;text-align:left;color:inherit;font:inherit}
+.scene img{width:100%;aspect-ratio:240/88;border:1px solid var(--line);display:block}
+.scene .sn{display:flex;gap:8px;align-items:baseline}
+.scene .num{font:600 12px var(--f-mono);color:var(--ash)}
+.scene .nm{font:700 17px var(--f-disp);letter-spacing:.08em;color:var(--tox)}
+.scene .ds{font-size:14px;color:var(--dim);line-height:1.35}
+.scene .pl{font:600 11px var(--f-mono);letter-spacing:.06em;color:var(--ice)}
+.places{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.place .anim{border:1px solid var(--line)}
+.place .t{font:700 15px var(--f-disp);letter-spacing:.12em;color:var(--ice);margin-top:6px}
+.place .d{font-size:13.5px;color:var(--dim);line-height:1.35}
+.kbd{position:relative;height:190px;min-width:760px}
+.kbd .w,.kbd .b{position:absolute;top:0;border-radius:0 0 8px 8px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font:600 11px var(--f-mono);cursor:pointer;border:0;padding:0 0 7px}
+.kbd .w{width:44px;height:180px;background:var(--key);color:#4a4d40}
+.kbd .b{width:34px;height:116px;background:#24271f;border:1.5px solid var(--rust);color:var(--rust);z-index:1;padding-bottom:0;justify-content:center}
+.kbd .b span,.kbd .w span.v{writing-mode:vertical-rl;transform:rotate(180deg);font:700 12.5px var(--f-disp);letter-spacing:.06em;white-space:nowrap}
+.kbd .w.rot{background:var(--tox);color:var(--bg)}
+.kbd .b[aria-pressed="true"]{background:var(--rust);color:var(--bg)}
+.kbd .w[aria-pressed="true"]{outline:3px solid var(--rust);outline-offset:-3px}
+.punchdetail{min-height:150px}
+.search{width:100%;max-width:420px;font:16px var(--f-body);color:var(--text);background:var(--panel);border:1.5px solid var(--line);border-radius:8px;padding:10px 12px}
+.search:focus{border-color:var(--tox);outline:none}
+.tag{display:inline-block;font:600 11px var(--f-mono);padding:1px 6px;border-radius:3px;background:var(--raise);color:var(--ice);white-space:nowrap}
+.lights .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+footer{padding-block:60px 50px;color:var(--ash);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:18px}
+.note{font-size:14px;color:var(--ash)}
+.anat{display:grid;grid-template-columns:260px minmax(0,1fr);gap:22px;align-items:start}
+.anat .pins{position:relative}
+.anat .pins img{width:100%;display:block;border:1px solid var(--line)}
+.pin{position:absolute;width:22px;height:22px;border-radius:11px;background:var(--tox);color:var(--bg);font:800 13px var(--f-disp);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--bg)}
+.nlist{display:flex;flex-direction:column;gap:8px}
+.nlist div{display:flex;gap:10px;font-size:15px}
+.nlist .pin{position:static;flex:none}
+
+@media (max-width:980px){
+  .hero{grid-template-columns:minmax(0,1fr)}
+  .explore{grid-template-columns:minmax(0,1fr)}
+  .detail{position:static}
+  .scenes,.places{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid3{grid-template-columns:minmax(0,1fr)}
+  #pagecards{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:720px){
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  .pagecard{grid-template-columns:minmax(0,1fr)}
+  .pagecard .shots{flex-direction:row}
+  .pagecard .shots{justify-content:center}
+  .pagecard .shots img{max-width:48%}
+  .pagecard .shots img:only-child{max-width:240px}
+  .shot{margin-inline:auto}
+  .row{grid-template-columns:minmax(0,1fr);gap:2px}
+  .act{grid-template-columns:minmax(0,1fr);gap:2px}
+  .anat{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:460px){.scenes,.places,.steps{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="#top">MONODRONE</a>
+  <div class="links">
+    <a href="#explore">Panel</a><a href="#start">Mulai</a><a href="#playing">Bermain</a><a href="#pages">Halaman</a><a href="#macros">Makro</a><a href="#fx">FX</a><a href="#engines">Engine</a><a href="#scenes">Scene</a><a href="#commands">Semua perintah</a><a href="#lights">Lampu</a><a href="#install">Instal</a>
+  </div>
+  <div class="lang" aria-label="Bahasa"><a href="../" hreflang="en" lang="en">EN</a><b aria-current="true">ID</b></div>
+</div></nav>
+
+<header class="wrap hero" id="top">
+  <div>
+    <div class="eyebrow">Instrumen drone untuk M-VAVE FM-1</div>
+    <h1>MONODRONE</h1>
+    <div class="tagline">MUSIC FOR IRRADIATED LANDSCAPES</div>
+    <p class="lede">Empat layer drone, masing-masing sebuah chord yang ditahan pada salah satu dari dua belas engine, semuanya mengalir ke satu rantai dirt, filter, tape delay dan reverb. Tidak ada sequencer. Anda menjalankan suara, membelokkannya secara live, dan berpindah antar-scene.</p>
+    <div class="facts"><span><b>4</b> LAYER</span><span><b>12</b> ENGINE</span><span><b>12</b> EFEK PUNCH</span><span><b>8</b> MAKRO</span><span><b>16</b> SCENE</span><span><b>8</b> TEMPAT</span></div>
+  </div>
+  <div>
+    <div class="scope"><div class="anim pix" id="heroAnim" role="img" aria-label="Sebuah tempat 1-bit beranimasi dari layar"></div><span class="lbl" id="heroLbl">REACTOR</span></div>
+    <div class="placebar" id="placebar" aria-label="Tempat"></div>
+  </div>
+</header>
+
+<section class="wrap" id="explore">
+  <div class="head"><h2>PANEL</h2><span class="eyebrow">Klik kontrol mana pun · pilih apa yang Anda tahan</span></div>
+  <div class="mods" id="mods" role="group" aria-label="Apa yang Anda tahan"><span class="eyebrow">Menahan</span></div>
+  <div class="explore">
+    <div class="panelbox">
+      <svg class="panel" id="panel" viewBox="0 0 2000 1280" aria-label="Panel FM-1"></svg>
+      <div class="hint" id="hint">Setiap kontrol menampilkan semua fungsinya. Tombol di atas panel menunjukkan apa yang berubah saat Anda menahan SEL, SAVE, GLO, ENV atau HOME, atau saat mode FX aktif.</div>
+    </div>
+    <aside class="card detail" id="detail" aria-live="polite"></aside>
+  </div>
+</section>
+
+<section class="wrap" id="start">
+  <div class="head"><h2>MULAI CEPAT</h2><span class="eyebrow">Bersuara dalam waktu kurang dari semenit</span></div>
+  <div class="steps">
+    <div class="step"><span class="n">1</span><p>Tekan <span class="k">PLAY</span>. Scene muncul perlahan sesuai waktu SWELL tiap layer.</p></div>
+    <div class="step"><span class="n">2</span><p>Mainkan chord di tuts lalu lepaskan. Suaranya terus berbunyi: chord tertahan (latch).</p></div>
+    <div class="step"><span class="n">3</span><p>Putar <span class="k">K1</span>–<span class="k">K4</span> untuk membentuk layer, <span class="k">ALGORITHM</span> untuk mengganti engine-nya, <span class="k">PRESETS</span> untuk pindah ke scene lain.</p></div>
+    <div class="step"><span class="n">4</span><p>Ketuk <span class="k">FX</span> dan tahan tuts hitam untuk efek punch. <span class="k">HOME</span> untuk kembali memainkan nada.</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="playing">
+  <div class="head"><h2>BERMAIN</h2><span class="eyebrow">Layer · chord · layar</span></div>
+  <div class="grid2">
+    <div class="prose">
+      <h3>CHORD YANG TETAP BERBUNYI</h3>
+      <p>Setiap tuts memainkan nada pada layer yang dipilih. Tuts yang ditahan bersamaan membentuk chord hingga empat nada; nada kelima menggantikan yang terakhir. Lepaskan, dan chord tetap berbunyi. Tuts berikutnya yang Anda tekan dari awal memulai chord baru, dan suara meluncur dari nada lama ke nada baru selama waktu GLIDE layer (bawaan 3 ms).</p>
+      <p>Tekan lebih keras pada tuts yang ditahan, dan chord membengkak lebih keras dan lebih terang. <span class="k">OCT−</span> <span class="k">OCT+</span> menggeser keyboard melalui enam posisi oktaf; awalnya F1–G3. Tahan <span class="k">SEL</span> lalu ketuk keduanya untuk memindahkan chord layer yang dipilih satu oktaf turun atau naik; tahan <span class="k">GLO</span> untuk memindahkan chord semua layer sekaligus.</p>
+      <h3>EMPAT LAYER</h3>
+      <p><span class="k">SELECT</span> memilih layer 1–4, dan <span class="k">ALGORITHM</span> mengganti engine-nya. Selama Anda menahan chord, knob dan ALGORITHM bekerja pada layer chord tersebut.</p>
+      <p><span class="k">PLAY</span> memasukkan atau mengeluarkan seluruh scene dan mengingat layer mana yang masuk. <span class="k">SEQ</span> memasukkan atau mengeluarkan layer yang dipilih. Tahan <span class="k">GLO</span> lalu ketuk tuts putih 1–4 untuk memasukkan atau mengeluarkan layer satu per satu. Mengganti nada tidak pernah memasukkan kembali sebuah layer.</p>
+      <h3>MENAHAN SUARA</h3>
+      <p><span class="k">ARP</span> membekukan reverb dan delay: apa pun yang ada di dalamnya menggantung selamanya. <span class="k">REC</span> membuat memori engine SMEAR merekam (menyala) atau menahan isinya.</p>
+      <h3>COBA SESUKANYA, LALU KEMBALI</h3>
+      <p>Tahan <span class="k">SEL</span> dan putar apa saja di halaman mana pun. Lepaskan, dan setiap knob kembali ke posisi semula. Scene yang dipanggil atau MUTATE (<span class="k">SEL</span> + <span class="k">PLAY</span>) selama SEL ditahan akan tetap.</p>
+      <h3>MIDI</h3>
+      <p>Lewat USB atau jack TRS. Nada yang masuk membentuk chord seperti tuts. CC1 K1 layer · CC7 level-nya · CC74 cutoff · CC71 resonansi · CC91 mix reverb · CC93 mix delay · CC120/123 matikan semua nada · aftertouch adalah tekanan tuts.</p>
+    </div>
+    <div class="prose">
+      <h3>LAYAR</h3>
+      <div class="anat">
+        <div class="pins">
+          <img class="pix" src="../img/s_layer.png" alt="Layar MONODRONE di halaman LAYER" width="240" height="240">
+          <span class="pin" style="left:62%;top:-2%">1</span>
+          <span class="pin" style="left:88%;top:16%">2</span>
+          <span class="pin" style="left:88%;top:55%">3</span>
+          <span class="pin" style="left:88%;top:83%">4</span>
+        </div>
+        <div class="nlist">
+          <div><span class="pin">1</span><span>Nomor dan nama scene, halaman yang sedang dibuka, dan beban CPU (merah jika kelebihan beban).</span></div>
+          <div><span class="pin">2</span><span>Tempat milik scene, hidup: asap, debu, percikan dan cuaca bergerak di atasnya, dan efek punch merobeknya.</span></div>
+          <div><span class="pin">3</span><span>Empat layer: engine, nada dasar chord (+ jumlah nada lainnya) dan level. Baris yang terang adalah layer yang dipilih.</span></div>
+          <div><span class="pin">4</span><span>Fungsi K1–K4 di halaman ini, beserta nilainya. Pesan juga muncul di sini: SAVED, LATCHED, FOR NOW.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="pages">
+  <div class="head"><h2>HALAMAN DAN KNOB</h2><span class="eyebrow">Tiap tombol membuka halaman · K1–K4 mengikutinya</span></div>
+  <div class="grid2" id="pagecards"></div>
+</section>
+
+<section class="wrap" id="macros">
+  <div class="head"><h2>MAKRO</h2><span class="eyebrow">ENV · MACRO dan MACRO 2</span></div>
+  <div class="grid2">
+    <div class="prose">
+      <p>Setiap makro menggerakkan banyak pengaturan sekaligus, di atas pengaturan Anda. Di 0 makro tidak berbuat apa-apa; 40 % teratas jauh lebih ekstrem. Makro tidak disimpan bersama scene: makro untuk dimainkan. Level dipangkas saat makro mendorong, jadi makro penuh tidak sekadar menjadi lebih keras.</p>
+      <div id="macrolist"></div>
+    </div>
+    <div class="prose">
+      <img class="shot pix" src="../img/s_macro.png" alt="Halaman MACRO" width="240" height="240" style="max-width:300px">
+      <div class="card">
+        <h3>GERAKAN CEPAT</h3>
+        <p>Tahan <span class="k">ENV</span> dan putar knob makro: searah jarum jam langsung penuh, berlawanan arah jarum jam mati.</p>
+        <p>Tahan <span class="k">ENV</span> dan tekan <span class="k">GLO</span>: semua makro mati.</p>
+        <p>Tekan <span class="k">ENV</span> dari halaman lain mana pun untuk menuju MACRO. Di MACRO, tekan lagi untuk MACRO 2, lalu GLOBAL.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap fx" id="fx">
+  <div class="head"><h2>MODE FX · PUNCH</h2><span class="eyebrow">Dua belas efek di tuts</span></div>
+  <div class="steps" style="margin-bottom:22px">
+    <div class="step"><span class="n" style="color:var(--rust)">1</span><p>Ketuk <span class="k">FX</span>. Tombolnya menyala, dan tuts menyalakan efek alih-alih memainkan nada.</p></div>
+    <div class="step"><span class="n" style="color:var(--rust)">2</span><p><b>Tahan</b> sebuah tuts: efek aktif selama Anda menahannya.</p></div>
+    <div class="step"><span class="n" style="color:var(--rust)">3</span><p><b>Kunci (latch)</b>: tahan 2 detik, atau ketuk dua kali. Tekan lagi untuk melepasnya.</p></div>
+    <div class="step"><span class="n" style="color:var(--rust)">4</span><p><span class="k">FX</span> lagi: halaman efek berikutnya. <span class="k">HOME</span> untuk nada. Efek yang terkunci tetap berjalan.</p></div>
+  </div>
+  <div class="tblwrap"><div class="kbd" id="kbd" role="group" aria-label="Tuts punch"></div></div>
+  <div class="grid2" style="margin-top:14px">
+    <div class="card punchdetail" id="punchdetail" aria-live="polite"></div>
+    <div class="prose">
+      <h3 style="color:var(--rust)">TAHAN DAN PUTAR</h3>
+      <p>Selama Anda menahan tuts sebuah efek, layar menampilkan namanya dan <span class="k">K1</span>–<span class="k">K3</span> menjadi kontrolnya sendiri. <span class="k">K4</span> selalu <b>FADE</b>: berapa lama efek masuk dan keluar, 0 hingga 10 detik.</p>
+      <p>Memutar knob sambil menahan tuts membatalkan latch 2 detik, jadi Anda bisa membentuk efeknya tanpa membuatnya terkunci. Lepaskan, dan Anda kembali ke halaman Anda. Pengaturan punch ikut tersimpan saat Anda menyimpan.</p>
+      <p>Beberapa efek bisa berjalan bersamaan, dan saling memengaruhi. BURN, VOID, SHATTER, WARBLE, DECIMATE, SCREAM dan GATE juga terlihat di gambar.</p>
+      <p>Dalam mode FX, <span class="k">ALGORITHM</span> berpindah di antara empat halaman rantai efek: DIRT, FILTER, DELAY, REVERB.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="engines">
+  <div class="head"><h2>DUA BELAS ENGINE</h2><span class="eyebrow">ALGORITHM menggantinya · halaman LAYER K1–K3 · K4 adalah LEVEL</span></div>
+  <div class="tblwrap"><table class="big" id="enginetbl"><thead><tr><th>Engine</th><th>Apa itu</th><th>K1 · K2 · K3</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="wrap" id="scenes">
+  <div class="head"><h2>SCENE DAN TEMPAT</h2><span class="eyebrow">Enam belas scene · delapan tempat</span></div>
+  <div class="scenes" id="scenegrid"></div>
+  <div class="grid2" style="margin-top:34px">
+    <div class="prose">
+      <h3>SCENE, MENYIMPAN DAN JARING PENGAMAN</h3>
+      <div>
+        <div class="row"><span class="l">PRESETS</span><span>Berpindah antar-scene. Saat bermain, scene baru meluncur masuk selama MORPH (LFO › SCENE › K1, 0,1–20 dtk). Saat berhenti, scene dimuat dan menunggu PLAY.</span></div>
+        <div class="row"><span class="l">SEL + tuts putih</span><span>Langsung ke scene 1–16 (tuts putih dari kiri).</span></div>
+        <div class="row"><span class="l">SAVE</span><span>Simpan ke slot scene saat ini. SAVE menyala redup selama ada perubahan yang belum disimpan.</span></div>
+        <div class="row"><span class="l">SAVE + tuts putih</span><span>Tahan SAVE dan ketuk tuts putih untuk menyimpan ke slot itu.</span></div>
+        <div class="row"><span class="l">SAVE dua kali</span><span>Ganti nama scene: K1 menggeser kursor, K2 mengganti huruf (A–Z, 0–9, - . / # µ). SAVE menyimpan nama dan scene; tombol lain membatalkan.</span></div>
+        <div class="row"><span class="l">SEL + PLAY</span><span>MUTATE: tiga kontrol engine setiap layer digeser secara acak. SAVE menyimpannya; pindah scene lalu kembali membuangnya.</span></div>
+      </div>
+      <p class="note">Sebuah scene menyimpan setiap layer (engine, chord, knob, SHAPE, OUT), rantai efek, WEATHER, GLOBAL, tempatnya dan namanya. Makro dan mode FX tidak disimpan. Pengaturan punch dan oktaf keyboard ikut tersimpan dengan scene mana pun.</p>
+    </div>
+    <div class="prose">
+      <h3>SETIAP TEMPAT HIDUP</h3>
+      <p>Scene mana pun bisa menampilkan tempat mana pun: <span class="k">LFO</span> dua kali untuk SCENE, lalu <span class="k">K2</span> PLACE, satu tempat per klik. Simpan untuk mempertahankannya.</p>
+      <div class="places" id="placegrid" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="commands">
+  <div class="head"><h2>SEMUA PERINTAH</h2><span class="eyebrow">Setiap gerakan dalam satu daftar</span></div>
+  <label class="eyebrow" for="q" style="display:block;margin-bottom:6px">Cari</label>
+  <input class="search" id="q" type="search" placeholder="Coba: makro, oktaf, simpan, latch" autocomplete="off">
+  <div class="tblwrap" style="margin-top:14px"><table class="big" id="cmdtbl"><thead><tr><th style="width:150px">Kontrol</th><th style="width:190px">Gerakan</th><th>Fungsinya</th></tr></thead><tbody></tbody></table></div>
+  <p class="note" id="cmdcount" style="margin-top:8px"></p>
+</section>
+
+<section class="wrap" id="lights">
+  <div class="head"><h2>LAMPU</h2><span class="eyebrow">Arti lampu menyala</span></div>
+  <div class="grid2 lights">
+    <div>
+      <div class="row"><span class="l">Tuts, terang</span><span>Nada chord layer yang dipilih, tuts yang sedang Anda tahan, dan dalam mode FX, punch yang aktif.</span></div>
+      <div class="row"><span class="l">Tuts, redup</span><span>Nada chord layer lainnya. Dalam mode FX, dua belas tuts punch.</span></div>
+      <div class="row"><span class="l">Tombol halaman</span><span>Tombol pemilik halaman yang sedang dibuka: HOME, EDIT, GLO, FX, ENV atau LFO.</span></div>
+    </div>
+    <div>
+      <div class="row"><span class="l">FX</span><span>Mode FX aktif: tuts adalah efek.</span></div>
+      <div class="row"><span class="l">PLAY (hijau)</span><span>Setidaknya satu layer berbunyi.</span></div>
+      <div class="row"><span class="l">SEQ</span><span>Layer yang dipilih sedang masuk.</span></div>
+      <div class="row"><span class="l">ARP</span><span>FREEZE aktif.</span></div>
+      <div class="row"><span class="l">REC</span><span>Memori SMEAR sedang merekam.</span></div>
+      <div class="row"><span class="l">SAVE (redup)</span><span>Scene punya perubahan yang belum disimpan.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="install">
+  <div class="head"><h2>INSTAL</h2><span class="eyebrow">Memasangnya di FM-1 Anda</span></div>
+  <div class="grid2">
+    <div class="prose">
+      <div class="row"><span class="l">1 · Sambungkan</span><span>Colokkan FM-1 ke komputer lewat USB dan nyalakan.</span></div>
+      <div class="row"><span class="l">2 · Instal</span><span>Buka <a href="../../install/">installer web</a> di Chrome atau Edge dan ikuti langkahnya. Installer ini juga bisa memasang kembali firmware bawaan M-VAVE.</span></div>
+      <div class="row"><span class="l">3 · Atau manual</span><span>Unduh paketnya dari <a href="https://github.com/monoeater/FM-1_Monodrone/releases">releases</a> lalu jalankan <span class="tag">python3 fm1_install.py monodrone-X.Y.fwsc</span> (installer milik fm1-base).</span></div>
+      <div class="row"><span class="l">4 · Mainkan</span><span>FM-1 menyala ulang ke MONODRONE di scene 1, ZONE. Tekan PLAY.</span></div>
+    </div>
+    <div class="prose">
+      <h3>KEMBALI KE BAWAAN</h3>
+      <p>Tahan <span class="k">OCT−</span> saat menyalakan FM-1, lalu instal firmware bawaan M-VAVE (atau firmware lain) dengan cara yang sama.</p>
+      <h3>SCENE ANDA</h3>
+      <p>Scene yang disimpan berada di FM-1 dan bertahan saat update: MONODRONE yang lebih baru membaca scene versi lama dan membawanya ikut maju.</p>
+      <p class="note">MONODRONE dibangun di atas fm1-base dan felucca-bsp. <a href="https://github.com/monoeater/FM-1_Monodrone">Kode sumber</a> berlisensi MPL-2.0. M-VAVE dan FM-1 adalah merek dagang pemiliknya; MONODRONE tidak berafiliasi dengan M-VAVE.</p>
+    </div>
+  </div>
+</section>
+
+<footer><div class="wrap"><span>MONODRONE · instrumen drone untuk M-VAVE FM-1</span><span><a href="../../">Beranda</a> · <a href="../../emu/">Coba di browser</a> · PDF: <a href="../../MONODRONE-manual-id.pdf">layar</a> / <a href="../../MONODRONE-manual-print-id.pdf">cetak</a> · © 2026 Michael</span></div></footer>
+
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const k=s=>s.replace(/\[([^\]]+)\]/g,'<span class="k">$1</span>');
+
+/* ---------- data ---------- */
+const PLACES=[
+ ['reactor','REACTOR','Menara pendingin, blok reaktor dan cerobongnya di malam hari, sebuah tiang listrik dan kabelnya.'],
+ ['peaks','PEAKS','Barisan pegunungan yang menjauh di bawah awan kumulus yang berarak.'],
+ ['dunes','DUNES','Sebuah aula penuh gundukan pasir, sesosok figur berdiri di dalamnya, sebuah pintu yang bercahaya.'],
+ ['bunker','BUNKER','Terowongan kereta mati dalam perspektif, rel, rak dan rongsokan, lampu berkedip.'],
+ ['factory','FACTORY','Aula terbengkalai dengan jendela tinggi yang menyala.'],
+ ['control','CONTROL','Ruang kendali mati dengan papan ubin bundar, beberapa ubin masih berkedip.'],
+ ['channel','CHANNEL','Saluran drainase beton kering di bawah jalan tol.'],
+ ['city','CITY','Kota berselimut kabut: menara hitam raksasa, kabel yang melengkung, atap mansard, sebuah balkon.']];
+const SCENES=[
+ ['ZONE','reactor','Chord melolong, dengung listrik, Geiger, logam tergores'],
+ ['DRONEVIL','peaks','Dinding saw berlapis ganda, dirt berat dan sub'],
+ ['LYRA','dunes','Chord sinus yang saling memodulasi, lolongan rendah'],
+ ['DUST','bunker','Angin, gemeretak api, statis; dihancurkan'],
+ ['CORTINI','peaks','Triad saw, paduan suara, butiran yang dioles; reverb panjang'],
+ ['RADIO','factory','Dua radio gelombang pendek, klik mentah, chaos'],
+ ['REACTOR','reactor','Chord dengung, lolongan menjerit, badai Geiger'],
+ ['ASH','dunes','Butiran yang dioles dan paduan suara gelap'],
+ ['INFECTUM','reactor','Paduan suara rendah di atas dengung 25 Hz; luas'],
+ ['MEATGRND','factory','Kuint saw, chaos dan logam, didorong keras'],
+ ['REMOTE','channel','Statis, angin, nada jarang; gema panjang'],
+ ['SOYLENT','bunker','Dua lolongan berdenyut, paduan suara; mabuk laut'],
+ ['µSIEVERT','control','Geiger padat di atas dengung listrik'],
+ ['ABYSS','dunes','Angin, butiran, paduan suara; lebar dan basah'],
+ ['FROST','peaks','Saw di kiri penuh, lolongan di kanan penuh'],
+ ['OMEGA','factory','Logam, dengung dan klik di sebuah ruang industri']];
+const ENGINES=[
+ ['HIVE','tox','Sepasang sinus yang saling memodulasi ke clip yang menajam, dengan sub','BEAT · CROSS · SHARP'],
+ ['SWARM','tox','Lima saw yang di-detune ke low-pass resonan: sebuah dinding','SPREAD · BRIGHT · GRIT'],
+ ['ROT','tox','FM dua operator dengan feedback, kebanyakan rasio inharmonis (K1 menampilkan rasionya)','RATIO · INDEX · FEEDBK'],
+ ['WIND','rust','Noise melalui dua band-pass resonan, satu di nada, satu sekuint di atasnya, dengan gemuruh brown','FOCUS · SWEEP · RUMBLE'],
+ ['HOWL','rust','Loop feedback tersetel dan tersaturasi; lewat sekitar 70 % ia menjerit sendiri','FEEDBK · DAMP · EXCITE'],
+ ['GEIGER','rust','Klik acak, mentah atau berdenging di nada, dan semburan gemeretak api','RATE · RING · FIRE'],
+ ['SMEAR','ice','Butiran dari 1,5 detik terakhir layer lain, di nada-nada chord. REC merekam atau menahan memorinya','SIZE · SCATTER · DENSITY'],
+ ['HUM','ice','Sebuah trafo: dengung listrik, laminasi yang bergetar, sag dan ripple','BUZZ · RATTLE · SAG'],
+ ['SCRAPE','ice','Pelat logam yang digesek dan digores, gesekan dan stick-slip','PRESS · METAL · GRIND'],
+ ['CHOIR','rose','Paduan suara mati: tiga suara melalui vokal gelap, dengan napas','VOWEL · BREATH · CROWD'],
+ ['STATIC','rose','Gelombang pendek di antara stasiun: statis, siulan yang melayang, sinyal yang memudar','TUNE · SIGNAL · FADE'],
+ ['CHAOS','rose','Peta logistik yang di-clock di nada, membengkokkan sinus; clock-nya retak','CHAOS · BREAK · GRIT']];
+const MACROS=[
+ ['MACRO','ROT','Drive, crush, downsampling: semua dirt masuk, lebih gelap.'],
+ ['MACRO','VAST','Ruang lebih besar dan basah serta gema lebih panjang. Tanpa akhir saat penuh.'],
+ ['MACRO','NAUSEA','Detune, ketidakstabilan dan drift; cuaca lebih cepat dan dalam.'],
+ ['MACRO','STARVE','Catu daya yang sekarat: layer tersendat, nada melorot, bit dan rate turun, seluruh suara putus-putus.'],
+ ['MACRO 2','TANGLE','Layer saling memodulasi secara melingkar: kerasnya tiap layer menggerakkan K1 layer berikutnya, lalu ring modulation.'],
+ ['MACRO 2','RUNAWAY','Semua feedback didorong ke arah menjerit, plus loop yang menjerit tinggi: sekuint di atas nada tertinggi scene, 1,4–2,8 kHz. Mengikuti scene.'],
+ ['MACRO 2','RUNOFF','Feedback yang sama, menjerit rendah: sekuint di bawah nada terendah, 70–140 Hz.'],
+ ['MACRO 2','DELUGE','Sub yang dipalu dan menggelegak di bawah dinding noise yang stabil. Tidak ada yang melayang, tidak ada yang berhenti.']];
+const PUNCHES=[ /* name, key label, description, knobs, key index (0-26) */
+ ['BURN','F#','Fuzz yang dihancurkan, dijaga setingkat level yang masuk','FUZZ · BITS',1],
+ ['VOID','G#','Menuang ke reverb, lalu menahannya selamanya sementara suara kering memudar','SOAK · DRY · DARK',3],
+ ['SHATTER','A#','Potongan glitch dari momen terakhir, kadang terbalik','SIZE · REPEAT · REVERSE',5],
+ ['WARBLE','C#','Denyut pelan dan lembut yang bergerak melalui suara','RATE · DEPTH · WOW',8],
+ ['INFINITE','D#','Lubang hitam: semuanya tersedot turun ke olesan gelap tanpa akhir','FALL · DARK · DRAG',10],
+ ['SHIMMER DOWN','F#','Reverb satu oktaf lebih rendah, diumpankan kembali, terus menurun','MIX · FEED',13],
+ ['THROW','G#','Delay mengambil semuanya dan berjalan nyaris tanpa akhir; lepaskan dan ia berdenging habis','FDBK · ECHO',15],
+ ['RING','A#','Ring modulation terhadap carrier rendah yang goyah','FREQ · WOBBLE · MIX',17],
+ ['DECIMATE','C#','Turun ke beberapa kilohertz dan beberapa bit','RATE · BITS',20],
+ ['GATE','D#','Catu daya yang gagal: dipotong hidup-mati dengan panjang tak rata','SPEED · DEPTH',22],
+ ['SCREAM','F#','Feedback terkunci pada harmonik nada terendah: decitan yang stabil','PITCH · FDBK · DRIVE',25],
+ ['ROTATE','F','Bidang stereo berputar, goyah (tuts putih terendah)','SPEED · WOBBLE',0]];
+
+/* pages: button, page, img, knobs [name, what, range] */
+const PAGES=[
+ {btn:'HOME',color:'tox',note:'Halaman milik layer yang dipilih, satu per ketukan. Tahan HOME dan putar SELECT untuk berpindah di antaranya juga. Memutar SELECT ke layer baru selalu dimulai di LAYER.',shots:['s_layer','s_shape'],pages:[
+   ['LAYER',[['K1–K3','Tiga kontrol milik engine (lihat Engine)',''],['LEVEL','Level layer','0–100']]],
+   ['SHAPE',[['TUNE','Transpose layer','±12 semitone'],['GLIDE','Berapa lama suara meluncur ke nada baru','3 ms – 8 dtk'],['SWELL','Berapa lama ia muncul dan menghilang (PLAY, SEQ)','20 ms – 41 dtk'],['DRIFT','Pengembaraan pelan nada dan K1-nya sendiri','0–100']]],
+   ['OUT',[['LEVEL','Level layer (sama dengan LAYER K4)','0–100'],['PAN','Posisinya di stereo','L100 – C – R100']]]]},
+ {btn:'EDIT',color:'tox',note:'Langsung ke halaman SHAPE layer yang dipilih.',shots:['s_shape'],pages:[
+   ['SHAPE',[['TUNE · GLIDE · SWELL · DRIFT','Seperti di HOME › SHAPE','']]]]},
+ {btn:'GLO',color:'rose',note:'Empat layer berdampingan. Ketuk lagi untuk PAN. Tahan GLO dan ketuk tuts putih 1–4 untuk memasukkan dan mengeluarkan layer.',shots:['s_mix'],pages:[
+   ['MIX',[['LVL 1–4','Level tiap layer','0–100']]],
+   ['PAN',[['PAN 1–4','Posisi tiap layer di bidang stereo','L100 – R100']]]]},
+ {btn:'ENV',color:'ice',note:'MACRO, lalu MACRO 2, lalu GLOBAL. Ditekan dari halaman lain mana pun, langsung ke MACRO. Tahan ENV dan putar knob makro untuk langsung penuh atau mati; ENV + GLO mematikan semua makro.',shots:['s_macro2','s_global'],pages:[
+   ['MACRO',[['ROT · VAST · NAUSEA · STARVE','Lihat Makro','0–100']]],
+   ['MACRO 2',[['TANGLE · RUNAWAY · RUNOFF · DELUGE','Lihat Makro','0–100']]],
+   ['GLOBAL',[['DETUNE','Setiap suara digesek saling menjauh','0–100'],['SUB','Sinus rendah satu oktaf di bawah nada terendah','0–100'],['HISS','Desis pita dan dengung: lantai suaranya','0–100'],['UNREST','Nada dan level goyah, pita putus-putus','0–100']]]]},
+ {btn:'LFO',color:'text',note:'WEATHER, angin pelan yang melewati segalanya. Ketuk lagi untuk SCENE.',shots:['s_weather','s_scene'],pages:[
+   ['WEATHER',[['SPEED','Seberapa cepat angin bertiup','0–100'],['TIMBRE','Seberapa jauh ia menggerakkan K1 tiap layer','0–100'],['FILTER','Seberapa jauh ia menggerakkan filter','0–100'],['ROOM','Seberapa jauh ia menggerakkan delay dan reverb','0–100']]],
+   ['SCENE',[['MORPH','Seberapa pelan scene baru meluncur masuk','0,1 – 20 dtk'],['PLACE','Gambarnya, satu tempat per klik','8 tempat']]]]},
+ {btn:'FX',color:'rust',note:'Menyalakan mode FX: tuts menjadi punch. FX lagi, atau ALGORITHM, berpindah di antara empat halaman ini. HOME untuk nada.',shots:['s_dirt','s_punch'],pages:[
+   ['DIRT',[['DRIVE','Saturasi','0–100'],['CRUSH','Pengurangan bit','0–100'],['RATE','Pengurangan sample rate','0–100'],['MIX','Dari kering ke kotor','0–100']]],
+   ['FILTER',[['CUTOFF','Titik potongnya','0–100'],['RESO','Resonansi','0–100'],['MODE','Dari low-pass lewat band-pass ke high-pass','LOW · BAND · HIGH'],['SWEEP','Seberapa jauh pengembaraan pelannya menggerakkan cutoff','0–100']]],
+   ['DELAY',[['TIME','Waktu tape delay','20 ms – 1,5 dtk'],['FDBK','Pengulangan','0–100'],['TONE','Pengulangan dari gelap ke terang','0–100'],['MIX','Seberapa banyak','0–100']]],
+   ['REVERB',[['SIZE','Waktu decay','0,4 – 31 dtk'],['DAMP','Menggelapkan ekor','0–100'],['MOD','Gerakan di ekor','0–100'],['MIX','Seberapa banyak','0–100']]],
+   ['PUNCH (tuts ditahan)',[['K1–K3','Kontrol milik punch yang ditahan',''],['FADE','Berapa lama ia masuk dan keluar','0 – 10 dtk']]]]}];
+
+/* which page each knob does what on */
+const KNOBPAGES=[
+ ['LAYER','kontrol engine 1','kontrol engine 2','kontrol engine 3','LEVEL'],['SHAPE','TUNE','GLIDE','SWELL','DRIFT'],['OUT','LEVEL','PAN','—','—'],
+ ['MIX','LVL 1','LVL 2','LVL 3','LVL 4'],['PAN','PAN 1','PAN 2','PAN 3','PAN 4'],
+ ['DIRT','DRIVE','CRUSH','RATE','MIX'],['FILTER','CUTOFF','RESO','MODE','SWEEP'],['DELAY','TIME','FDBK','TONE','MIX'],['REVERB','SIZE','DAMP','MOD','MIX'],
+ ['MACRO','ROT','VAST','NAUSEA','STARVE'],['MACRO 2','TANGLE','RUNAWAY','RUNOFF','DELUGE'],['GLOBAL','DETUNE','SUB','HISS','UNREST'],
+ ['WEATHER','SPEED','TIMBRE','FILTER','ROOM'],['SCENE','MORPH','PLACE','—','—'],['PUNCH','kontrol punch 1','kontrol punch 2','kontrol punch 3','FADE']];
+
+const WNOTES=['F','G','A','B','C','D','E','F','G','A','B','C','D','E','F','G'];
+const MODS=[['','Tidak ada'],['FX','Mode FX'],['SEL','SEL'],['SAVE','SAVE'],['GLO','GLO'],['ENV','ENV'],['HOME','HOME']];
+
+/* controls: id, name, short, screen image, actions [mod, gesture, text] */
+const C={};
+function add(id,name,what,img,acts,extra){C[id]={id,name,what,img,acts,extra}}
+add('MASTER','MASTER','Volume.','s_layer',[['','Putar','Level output.']]);
+add('SELECT','SELECT','Layer yang sedang Anda mainkan dan edit.','s_layer',[
+ ['','Putar','Memilih layer 1–4. Dari SHAPE atau OUT, layer baru dimulai di halaman LAYER-nya.'],
+ ['HOME','Putar (HOME ditahan)','Berpindah di antara halaman layer yang dipilih: LAYER, SHAPE, OUT.']]);
+add('PRESETS','PRESETS','Scene.','s_scene',[
+ ['','Putar','Scene 1–16. Saat bermain, scene baru meluncur masuk selama MORPH. Saat berhenti, scene dimuat dan menunggu PLAY. Perubahan yang belum disimpan pada scene lama dibuang.']]);
+add('ALGORITHM','ALGORITHM','Engine layer yang dipilih.','s_layer',[
+ ['','Putar','Mengganti engine layer yang dipilih di antara kedua belasnya. Selama Anda menahan chord, ia bekerja pada layer chord itu.'],
+ ['FX','Putar (mode FX)','Berpindah halaman efek: DIRT, FILTER, DELAY, REVERB.']]);
+for(let i=0;i<4;i++){
+ const ex=[['','Putar','Kontrol halaman '+(i+1)+', namanya tertera di bawah layar. Putaran cepat bergerak lebih jauh per klik.'],
+  ['SEL','Putar (SEL ditahan)','Sementara: lepaskan SEL dan semua yang Anda putar kembali.'],
+  ['ENV','Putar (ENV ditahan)','Di MACRO atau MACRO 2: searah jarum jam langsung penuh, berlawanan arah mati.'],
+  ['FX','Putar (tuts punch ditahan)', i<3?'Kontrol punch yang ditahan '+(i+1)+'. Memutar membatalkan latch 2 detik.':'FADE: berapa lama punch yang ditahan masuk dan keluar, 0–10 dtk.']];
+ if(i===0) ex.push(['SAVE','Putar (ganti nama)','Menggeser kursor di sepanjang nama.']);
+ if(i===1) ex.push(['SAVE','Putar (ganti nama)','Mengganti huruf di bawah kursor.']);
+ if(i===1) ex.push(['','Putar (halaman SCENE)','PLACE: satu tempat per klik.']);
+ add('K'+(i+1),'KNOB '+(i+1),'Mengikuti halaman yang sedang dibuka.','s_layer',ex,{knob:i});
+}
+add('OCTDN','OCT−','Oktaf keyboard, turun.','s_layer',[
+ ['','Ketuk','Tuts bermain satu oktaf lebih rendah (enam posisi; awalnya F1–G3).'],
+ ['SEL','Ketuk (SEL ditahan)','Chord layer yang dipilih turun satu oktaf, meluncur ke sana. Tetap di sana saat dilepas.'],
+ ['GLO','Ketuk (GLO ditahan)','Chord semua layer turun satu oktaf bersamaan.'],
+ ['','Tahan saat dinyalakan','Menjalankan updater FM-1, untuk memasang firmware lain.']]);
+add('OCTUP','OCT+','Oktaf keyboard, naik.','s_layer',[
+ ['','Ketuk','Tuts bermain satu oktaf lebih tinggi.'],
+ ['SEL','Ketuk (SEL ditahan)','Chord layer yang dipilih naik satu oktaf, meluncur ke sana. Tetap di sana saat dilepas.'],
+ ['GLO','Ketuk (GLO ditahan)','Chord semua layer naik satu oktaf bersamaan.']]);
+add('FX','FX','Efek: sebuah mode untuk tuts.','s_dirt',[
+ ['','Ketuk','Mode FX aktif (menyala): tuts menyalakan efek punch, ALGORITHM berpindah halaman efek, dan layar menampilkan DIRT, FILTER, DELAY atau REVERB.'],
+ ['FX','Ketuk (dalam mode FX)','Halaman efek berikutnya: DIRT, FILTER, DELAY, REVERB, berputar. Dari halaman lain (EDIT, makro), kembali ke efek. HOME keluar dari mode FX.'],
+ ['FX','Tahan + GLO','Semua punch yang terkunci mati sekaligus.']]);
+add('SEL','SEL','Sebuah modifier: tahan.','s_layer',[
+ ['SEL','Tahan + putar knob','Coba apa saja: lepaskan dan setiap knob kembali.'],
+ ['SEL','Tahan + tuts putih','Panggil scene 1–16.'],
+ ['SEL','Tahan + PLAY','MUTATE: tiga kontrol engine setiap layer digeser secara acak.'],
+ ['SEL','Tahan + OCT− / OCT+','Chord layer yang dipilih satu oktaf turun atau naik.']]);
+add('ENV','ENV','Makro dan GLOBAL.','s_macro',[
+ ['','Ketuk','MACRO; lagi MACRO 2; lagi GLOBAL. Dari halaman lain mana pun, MACRO.'],
+ ['ENV','Tahan + putar knob makro','Searah jarum jam: penuh. Berlawanan arah: mati.'],
+ ['ENV','Tahan + GLO','Semua makro mati.']]);
+add('LFO','LFO','Cuaca dan scene.','s_weather',[
+ ['','Ketuk','WEATHER; lagi SCENE (MORPH dan PLACE).']]);
+add('EDIT','EDIT','Bentuk layer.','s_shape',[
+ ['','Ketuk','Halaman SHAPE layer yang dipilih: TUNE, GLIDE, SWELL, DRIFT.']]);
+add('GLO','GLO','Keempat layer.','s_mix',[
+ ['','Ketuk','MIX (empat level); lagi PAN (empat pan).'],
+ ['GLO','Tahan + tuts putih 1–4','Masukkan atau keluarkan layer 1–4.'],
+ ['GLO','Tahan + OCT− / OCT+','Chord semua layer satu oktaf turun atau naik bersamaan.'],
+ ['GLO','Tahan + FX','Semua punch yang terkunci mati sekaligus.'],
+ ['ENV','Ketuk (ENV ditahan)','Semua makro mati.']]);
+add('HOME','HOME','Halaman layer.','s_layer',[
+ ['','Ketuk','LAYER, lalu SHAPE, lalu OUT, lalu LAYER lagi.'],
+ ['FX','Ketuk (dalam mode FX)','Keluar dari mode FX: tuts memainkan nada lagi, di halaman LAYER. Punch yang terkunci tetap berjalan.'],
+ ['HOME','Tahan + putar SELECT','Berpindah di antara LAYER, SHAPE, OUT.']]);
+add('SAVE','SAVE','Simpan scene.','s_rename',[
+ ['','Ketuk','Menyimpan scene ke slotnya sendiri. SAVE menyala redup selama ada perubahan yang belum disimpan.'],
+ ['','Ketuk dua kali','Ganti nama scene: K1 menggeser kursor, K2 mengganti huruf. SAVE menyimpan nama dan scene; tombol lain membatalkan.'],
+ ['SAVE','Tahan + tuts putih','Simpan ke slot 1–16 sebagai gantinya.']]);
+add('ARP','ARP','FREEZE.','s_layer',[
+ ['','Ketuk','FREEZE hidup atau mati (menyala): reverb dan delay menahan isinya, selamanya.']]);
+add('SEQ','SEQ','Layer yang dipilih masuk atau keluar.','s_layer',[
+ ['','Ketuk','Memasukkan atau mengeluarkan layer yang dipilih selama SWELL-nya (menyala saat masuk). Nada baru tidak pernah memasukkan kembali sebuah layer.']]);
+add('PLAY','PLAY / STOP','Seluruh scene masuk atau keluar.','s_layer',[
+ ['','Ketuk','Memasukkan layer scene, atau memudarkan semuanya dan mengingat mana yang masuk. Hijau selama ada yang berbunyi.'],
+ ['SEL','Ketuk (SEL ditahan)','MUTATE scene.']]);
+add('REC','REC','Memori SMEAR.','s_layer',[
+ ['','Ketuk','Memori SMEAR merekam (menyala) atau menahan isinya. Hanya berpengaruh pada layer yang menjalankan SMEAR.']]);
+for(let i=0;i<16;i++){
+ const a=[['','Mainkan','Nada '+WNOTES[i]+'. Tahan beberapa tuts untuk chord; lepaskan dan chord tetap. Tekan lebih keras untuk membengkakkannya.'],
+  ['SEL','Ketuk (SEL ditahan)','Panggil scene '+(i+1)+' · '+SCENES[i][0]+'.'],
+  ['SAVE','Ketuk (SAVE ditahan)','Simpan ke slot '+(i+1)+'.']];
+ if(i<4) a.push(['GLO','Ketuk (GLO ditahan)','Layer '+(i+1)+' masuk atau keluar.']);
+ if(i===0) a.push(['FX','Tahan (mode FX)','Punch ROTATE: bidang stereo berputar, goyah. Tahan 2 detik atau ketuk dua kali untuk mengunci.']);
+ add('W'+i,'TUTS PUTIH '+(i+1),i===0?'Nada F · ROTATE dalam mode FX.':'Nada '+WNOTES[i]+'.', i===0?'s_punch':'s_layer',a);
+}
+const BKX=[209,322,435,661,774,1000,1113,1226,1452,1565,1791];
+for(let j=0;j<11;j++){
+ const p=PUNCHES[j];
+ add('B'+j,'TUTS HITAM · '+p[1],'Nada '+p[1]+' · '+p[0]+' dalam mode FX.','s_punch',[
+  ['','Mainkan','Nada '+p[1]+', sebagai bagian dari chord.'],
+  ['FX','Tahan (mode FX)',p[0]+': '+p[2]+'. Tahan 2 detik atau ketuk dua kali untuk mengunci; tekan lagi untuk melepas.'],
+  ['FX','Putar K1–K4 sambil menahan',p[3]+' · FADE']]);
+}
+
+/* ---------- hero ---------- */
+const hero=$('#heroAnim'), lbl=$('#heroLbl'), bar=$('#placebar');
+let pi=0, timer=null;
+function showPlace(i){pi=i; hero.style.backgroundImage='url(../img/anim_'+PLACES[i][0]+'.png)'; lbl.textContent=PLACES[i][1];
+ bar.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
+PLACES.forEach((p,i)=>{const b=document.createElement('button');b.type='button';b.textContent=p[1];b.onclick=()=>{showPlace(i);clearInterval(timer)};bar.appendChild(b)});
+showPlace(0);
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches) timer=setInterval(()=>showPlace((pi+1)%PLACES.length),7000);
+
+/* ---------- panel svg ---------- */
+const NS='http://www.w3.org/2000/svg', svg=$('#panel');
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const x in a)e.setAttribute(x,a[x]);(p||svg).appendChild(e);return e}
+function txt(x,y,s,a,p){const t=el('text',Object.assign({x,y,'text-anchor':'middle','font-family':"'Barlow Semi Condensed',sans-serif",'font-weight':700,'font-size':34,'letter-spacing':2,fill:'#d6d2ba'},a||{}),p);t.textContent=s;return t}
+el('rect',{x:8,y:8,width:1984,height:1264,rx:60,fill:'#1e201a',stroke:'#0a0b09','stroke-width':4});
+el('rect',{x:1136,y:320,width:800,height:280,rx:30,fill:'#171913'});
+el('rect',{x:116,y:516,width:420,height:116,rx:24,fill:'#171913'});
+el('rect',{x:72,y:680,width:1856,height:540,rx:40,fill:'#121410'});
+const G={};
+function ctl(id,draw){const g=el('g',{class:'ctl',tabindex:0,role:'button','aria-label':C[id].name,'data-id':id});draw(g);G[id]=g;
+ g.addEventListener('click',()=>select(id));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(id)}});return g}
+function knob(id,cx,cy,label){ctl(id,g=>{txt(cx,cy-82,label,{'font-size':36},g);el('circle',{cx,cy,r:56,fill:'#121410'},g);el('circle',{class:'face',cx,cy,r:44,fill:'#0a0b09',stroke:'#3c4034','stroke-width':4},g);el('rect',{x:cx-4,y:cy-38,width:8,height:24,rx:4,fill:'#d6d2ba'},g)})}
+knob('MASTER',210,200,'MASTER');knob('SELECT',430,200,'SELECT');knob('PRESETS',210,410,'PRESETS');knob('ALGORITHM',430,410,'ALGORITHM');
+[1220,1428,1636,1844].forEach((x,i)=>knob('K'+(i+1),x,200,'KNOB'+(i+1)));
+el('rect',{x:600,y:88,width:472,height:472,rx:26,fill:'#0f100d'});
+const scr=el('image',{x:612,y:100,width:448,height:448,href:'../img/s_layer.png',style:'image-rendering:pixelated'});
+function btn(id,x,y,label,small){ctl(id,g=>{el('rect',{class:'face',x,y,width:110,height:96,rx:14,fill:'#24271f',stroke:'#4a4f40','stroke-width':3},g);
+ if(small){txt(x+55,y+44,'PLAY',{'font-size':26},g);txt(x+55,y+72,'STOP',{'font-size':26},g)} else txt(x+55,y+60,label,{'font-size':label.length>3?30:34},g)})}
+['FX','SEL','ENV','LFO','EDIT','GLO'].forEach((b,i)=>btn(b,1163+126*i,348,b));
+['HOME','SAVE','ARP','SEQ','PLAY','REC'].forEach((b,i)=>btn(b,1163+126*i,472,b,b==='PLAY'));
+ctl('OCTDN',g=>{el('rect',{class:'face',x:143,y:536,width:166,height:76,rx:14,fill:'#24271f',stroke:'#4a4f40','stroke-width':3},g);txt(226,586,'OCT−',{},g)});
+ctl('OCTUP',g=>{el('rect',{class:'face',x:339,y:536,width:166,height:76,rx:14,fill:'#24271f',stroke:'#4a4f40','stroke-width':3},g);txt(422,586,'OCT+',{},g)});
+const KL={};
+for(let i=0;i<16;i++){const x=108+113*i;ctl('W'+i,g=>{el('rect',{class:'face',x,y:912,width:88,height:280,rx:44,fill:'#d6d2ba',stroke:'#d6d2ba','stroke-width':3},g);
+ KL['W'+i]=txt(x+44,1160,'',{fill:'#3a3d32','font-size':30},g)})}
+for(let j=0;j<11;j++){const cx=BKX[j];ctl('B'+j,g=>{el('rect',{class:'face',x:cx-44,y:712,width:88,height:178,rx:44,fill:'#9a9a86',stroke:'#9a9a86','stroke-width':3},g);
+ KL['B'+j]=txt(cx,801,'',{fill:'#0a0b09','font-size':24,transform:'rotate(-90 '+cx+' 801)','letter-spacing':1},g)})}
+
+/* ---------- modifier view ---------- */
+let mod='', cur='ENV';
+const modsEl=$('#mods');
+MODS.forEach(([m,l])=>{const b=document.createElement('button');b.type='button';b.textContent=l;if(m==='FX')b.className='fxm';b.dataset.m=m;b.onclick=()=>setMod(m);modsEl.appendChild(b)});
+function setMod(m){mod=m;modsEl.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
+ for(const id in G){const c=C[id];const uses=c.acts.some(a=>a[0]===m);const self=(m&&id===m);
+  G[id].classList.toggle('off',!!m&&!uses&&!self);G[id].classList.toggle('on',self)}
+ for(let i=0;i<16;i++){let s=WNOTES[i];if(m==='SEL'||m==='SAVE')s=String(i+1);else if(m==='GLO')s=i<4?'L'+(i+1):'';else if(m==='FX')s=i===0?'ROT':'';else if(m)s='';KL['W'+i].textContent=s}
+ for(let j=0;j<11;j++){KL['B'+j].textContent=m==='FX'?PUNCHES[j][0].replace('SHIMMER DOWN','SHIMMER'):''}
+ render(cur)}
+function select(id){cur=id;for(const g in G)G[g].classList.toggle('sel',g===id);render(id)}
+function render(id){
+ const c=C[id];let img=c.img;
+ if(mod==='FX'&&(id==='ALGORITHM'||/^K/.test(id)))img='s_dirt';
+ if(mod==='FX'&&/^B|^W0$/.test(id))img='s_punch';
+ if(mod==='ENV'&&/^K/.test(id))img='s_macro';
+ if(mod==='SAVE'&&/^K[12]$/.test(id))img='s_rename';
+ scr.setAttribute('href','../img/'+img+'.png');
+ const acts=c.acts.slice().sort((a,b)=>(b[0]===mod&&mod?1:0)-(a[0]===mod&&mod?1:0));
+ let h='<div class="eyebrow">Kontrol</div><div class="name">'+esc(c.name)+'</div><div class="what">'+esc(c.what)+'</div><div class="acts">';
+ acts.forEach(a=>{h+='<div class="act'+(mod&&a[0]===mod?' hi':'')+'"><span class="g">'+esc(a[1]).replace(/\((.*)\)/,'<b>$1</b>')+'</span><span>'+esc(a[2])+'</span></div>'});
+ h+='</div>';
+ if(c.extra&&c.extra.knob!=null){h+='<div class="eyebrow" style="margin-top:4px">Di tiap halaman</div><table class="minitbl">';KNOBPAGES.forEach(r=>{h+='<tr><td>'+r[0]+'</td><td>'+esc(r[c.extra.knob+1])+'</td></tr>'});h+='</table>'}
+ $('#detail').innerHTML=h}
+setMod('');select('ENV');
+
+/* ---------- pages ---------- */
+const COL={tox:'var(--tox)',rust:'var(--rust)',ice:'var(--ice)',rose:'var(--rose)',text:'var(--text)'};
+$('#pagecards').innerHTML=PAGES.map(b=>{
+ let h='<div class="card pagecard"><div class="shots">'+b.shots.map(s=>'<img class="shot pix" src="../img/'+s+'.png" alt="" width="240" height="240" loading="lazy">').join('')+'</div><div style="min-width:0;display:flex;flex-direction:column;gap:8px">';
+ h+='<div style="display:flex;gap:10px;align-items:center"><span class="btnchip" style="border-color:'+COL[b.color]+'">'+b.btn+'</span></div><p style="font-size:14.5px;color:var(--dim)">'+esc(b.note)+'</p>';
+ b.pages.forEach(p=>{h+='<div class="pg"><div class="pn" style="color:'+COL[b.color]+'">'+esc(p[0])+'</div><table class="kt">'+p[1].map(r=>'<tr><td class="kn">'+esc(r[0])+'</td><td>'+esc(r[1])+'</td><td class="kr">'+esc(r[2])+'</td></tr>').join('')+'</table></div>'});
+ return h+'</div></div>'}).join('');
+
+/* ---------- macros ---------- */
+let mh='',last='';MACROS.forEach(m=>{if(m[0]!==last){mh+='<h3 style="margin:14px 0 4px">'+m[0]+'</h3>';last=m[0]}mh+='<div class="row"><span class="l">'+m[1]+'</span><span>'+esc(m[2])+'</span></div>'});
+$('#macrolist').innerHTML=mh;
+
+/* ---------- punch keyboard ---------- */
+const kb=$('#kbd');let pk=10;
+const WX=i=>i*48;
+for(let i=0;i<16;i++){const b=document.createElement('button');b.type='button';b.className='w'+(i===0?' rot':'');b.style.left=WX(i)+'px';
+ b.innerHTML=i===0?'<span class="v">ROTATE</span>':'';if(i===0){b.onclick=()=>showPunch(11)}else{b.tabIndex=-1;b.style.cursor='default';b.setAttribute('aria-hidden','true')}kb.appendChild(b)}
+const BIDX=[0,1,2,4,5,7,8,9,11,12,14];
+for(let j=0;j<11;j++){const b=document.createElement('button');b.type='button';b.className='b';b.style.left=(WX(BIDX[j])+31)+'px';b.innerHTML='<span>'+PUNCHES[j][0]+'</span>';b.onclick=()=>showPunch(j);kb.appendChild(b)}
+function showPunch(j){pk=j;const p=PUNCHES[j];
+ kb.querySelectorAll('.b').forEach((b,i)=>b.setAttribute('aria-pressed',i===j));kb.querySelector('.w').setAttribute('aria-pressed',j===11);
+ $('#punchdetail').innerHTML='<div class="eyebrow">'+(j===11?'Tuts putih terendah':'Tuts hitam')+' · '+p[1]+'</div><div class="detail" style="position:static"><div class="name" style="color:var(--rust)">'+p[0]+'</div></div><p>'+esc(p[2])+'.</p><table class="kt"><tr><td class="kn">K1–K3</td><td>'+esc(p[3])+'</td></tr><tr><td class="kn">K4</td><td>FADE · 0–10 dtk</td></tr></table>'}
+showPunch(10);
+
+/* ---------- engines ---------- */
+$('#enginetbl tbody').innerHTML=ENGINES.map(e=>'<tr><td class="en" style="color:'+COL[e[1]]+'">'+e[0]+'</td><td>'+esc(e[2])+'</td><td class="mono">'+e[3]+'</td></tr>').join('');
+
+/* ---------- scenes & places ---------- */
+$('#scenegrid').innerHTML=SCENES.map((s,i)=>'<div class="scene"><img class="pix" src="../img/place_'+s[1]+'.png" alt="'+s[1]+'" width="240" height="88" loading="lazy"><div class="sn"><span class="num">'+String(i+1).padStart(2,'0')+'</span><span class="nm">'+esc(s[0])+'</span></div><div class="ds">'+esc(s[2])+'</div><div class="pl">'+s[1].toUpperCase()+' · TUTS PUTIH '+(i+1)+'</div></div>').join('');
+$('#placegrid').innerHTML=PLACES.map(p=>'<div class="place"><div class="anim pix" style="background-image:url(../img/anim_'+p[0]+'.png)" role="img" aria-label="'+p[1]+'"></div><div class="t">'+p[1]+'</div><div class="d">'+esc(p[2])+'</div></div>').join('');
+
+/* ---------- all commands ---------- */
+const rows=[];const seen=new Set();
+const order=['MASTER','SELECT','PRESETS','ALGORITHM','K1','K2','K3','K4','OCTDN','OCTUP','FX','SEL','ENV','LFO','EDIT','GLO','HOME','SAVE','ARP','SEQ','PLAY','REC'];
+order.forEach(id=>C[id].acts.forEach(a=>{let name=C[id].name;
+ if(/^K\d/.test(id)){const key=a[1]+a[2].replace(/\d/,'#');if(seen.has(key))return;seen.add(key);name='K1–K4';if(/kursor/.test(a[2]))name='K1';if(/huruf|PLACE/.test(a[2]))name='K2';a=[a[0],a[1],a[2].replace(/(halaman|ditahan) \d/,'$1').replace(/^FADE/,'K4 adalah FADE')]}
+ rows.push([name,a[1],a[2]])}));
+rows.push(['Tuts putih','Mainkan','Nada. Tuts yang ditahan bersamaan membentuk chord hingga empat nada; lepaskan dan chord tetap terkunci. Tekan lebih keras untuk membengkakkannya.']);
+rows.push(['Tuts putih','Ketuk (SEL ditahan)','Panggil scene 1–16.']);
+rows.push(['Tuts putih','Ketuk (SAVE ditahan)','Simpan ke slot 1–16.']);
+rows.push(['Tuts putih 1–4','Ketuk (GLO ditahan)','Layer 1–4 masuk atau keluar.']);
+rows.push(['Tuts hitam','Mainkan','Nada, sebagai bagian dari chord.']);
+PUNCHES.forEach(p=>rows.push([p[4]===0?'Tuts putih terendah':'Tuts hitam '+p[1],'Tahan (mode FX)',p[0]+': '+p[2]+'. Knob: '+p[3]+' · FADE.']));
+rows.push(['Tuts punch','Tahan 2 detik atau ketuk dua kali (mode FX)','Kunci punch; tekan lagi untuk melepasnya.']);
+rows.push(['MIDI','Nada · CC · aftertouch','Nada membentuk chord; CC1 K1, CC7 level, CC74 cutoff, CC71 resonansi, CC91 reverb, CC93 delay; aftertouch adalah tekanan.']);
+const tb=$('#cmdtbl tbody');
+function drawCmds(q){q=(q||'').toLowerCase().trim();let n=0;
+ tb.innerHTML=rows.filter(r=>!q||r.join(' ').toLowerCase().includes(q)).map(r=>{n++;return '<tr><td class="en" style="font-size:15px;color:var(--text)">'+esc(r[0])+'</td><td class="mono">'+esc(r[1])+'</td><td>'+esc(r[2])+'</td></tr>'}).join('');
+ $('#cmdcount').textContent=n+' dari '+rows.length+' perintah'}
+$('#q').addEventListener('input',e=>drawCmds(e.target.value));drawCmds('');
+})();
+</script>
+
+</body>
+</html>
