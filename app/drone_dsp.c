@@ -54,6 +54,7 @@ static inline float psin(float ph)
     return -(y + 0.225f * (y * b - y));
 }
 static inline float wrap1(float p) { return p - fm_floorf(p); }
+static inline float fsin(float x) { return psin(wrap1(x * 0.15915494f)); }   /* sin(x), cheaply (psin's accuracy) */
 /* a soft clip to +-1: a cubic, flat from +-1.5 (no divide) */
 static inline float sat(float x)
 {
@@ -228,7 +229,7 @@ static void eng_hive(voice_t *v, float *out, uint32_t n, float f0, float f1, con
         ya = na; yb = nb;
         float pre = drive * (0.4f * (ya + yb) + sub * psin(v->ph[2]));
         float y = sat(pre) * norm;
-        if (fold > 0.0f) y += (fm_sinf(pre * 1.2f) * 0.55f - y) * fold;   /* FOLD: into a wavefolder */
+        if (fold > 0.0f) y += (fsin(pre * 1.2f) * 0.55f - y) * fold;   /* FOLD: into a wavefolder */
         v->z[2] += (y - v->z[2]) * rc;                           /* (the edges a little rounder: ~6 kHz; TONE) */
         out[i] = v->z[2];
     }
@@ -306,9 +307,9 @@ static void eng_rot(voice_t *v, float *out, uint32_t n, float f0, float f1, cons
         if (st > 0.0f) { v->ph[3] = wrap1(v->ph[3] + inc * ratio * 2.0f); m2 = st * psin(v->ph[3]); }   /* STACK */
         float m = psin(wrap1(v->ph[1] + fb * 0.5f * (ym + yp) + m2));
         yp = ym; ym = m;
-        if (mf > 0.0f) m += (fm_sinf(m * mff) - m) * mf;         /* MOD FOLD */
+        if (mf > 0.0f) m += (fsin(m * mff) - m) * mf;         /* MOD FOLD */
         float c = psin(wrap1(v->ph[0] + idx * m));
-        if (cs > 0.0f) c += (fm_sinf(c * cf) - c) * cs;          /* CARRIER: folded */
+        if (cs > 0.0f) c += (fsin(c * cf) - c) * cs;          /* CARRIER: folded */
         if (sb > 0.0f) {                                         /* SUB: a sine an octave under */
             v->ph[2] = wrap1(v->ph[2] + inc * 0.5f);
             c = c * (1.0f - 0.4f * sb) + psin(v->ph[2]) * sb * 0.6f;
@@ -461,8 +462,8 @@ static void eng_hum(voice_t *v, float *out, uint32_t n, float f0, float f1, cons
         v->ph[0] = wrap1(v->ph[0] + inc);
         v->ph[1] = wrap1(v->ph[1] + rip);                        /* the ripple: twice the mains, whatever the note */
         float s = psin(v->ph[0]), r = (fm_fabsf(s) - 0.6366f) * 2.2f;
-        float y = s * (1.0f - a) + r * a + psin(wrap1(v->ph[0] * 3.0f)) * a * hm;
-        if (ev > 0.0f) y += psin(wrap1(v->ph[0] * 2.0f)) * ev;   /* EVEN: the second harmonic */
+        float y = s * (1.0f - a) + r * a + s * (3.0f - 4.0f * s * s) * a * hm;   /* (the third: sin 3x from sin x) */
+        if (ev > 0.0f) y += (1.0f - 2.0f * s * s) * ev;           /* EVEN: the second harmonic (cos 2x) */
         y = sat(y * drive * 0.7f) * dn;
         if (mt > 0.0f) { v->ph[2] = wrap1(v->ph[2] + mtinc); y += psin(v->ph[2]) * mt; }   /* LINE: 50 / 60 Hz itself */
         y *= 1.0f - k->c * rd * (0.5f + 0.5f * psin(v->ph[1]));
@@ -627,7 +628,7 @@ static void eng_chaos(voice_t *v, float *out, uint32_t n, float f0, float f1, co
         float y = (m * 2.0f - 1.0f) * (0.25f + 0.45f * k->a) * bm + s * (1.0f - k->a * 0.5f) * bsn;
         if (sb > 0.0f) { v->ph[2] = wrap1(v->ph[2] + inc * 0.5f); y += psin(v->ph[2]) * sb * 0.6f; }   /* SUB */
         if (c > 0.05f) y = fm_floorf(y * q + 0.5f) / q;
-        if (fold > 0.0f) y += (fm_sinf(y * (1.0f + fold * 4.0f) * 1.5708f) * 0.9f - y) * fold;   /* FOLD */
+        if (fold > 0.0f) y += (fsin(y * (1.0f + fold * 4.0f) * 1.5708f) * 0.9f - y) * fold;   /* FOLD */
         out[i] = sat(y) * 0.5f;
     }
 }
@@ -939,39 +940,38 @@ static inline float note_lp2(const volatile dr_layer_t *c, uint32_t k)
     return ((float)c->note[k] - 69.0f + ((float)c->tune - 64.0f) * (12.0f / 63.0f)) * (1.0f / 12.0f);
 }
 
-/* which layers each core runs: pair 0 here (with the effects), pair 1 on the second core. Chosen each block so the
- * two cores carry about the same: a layer's cost is its engine's per voice (counted on the host, in millions of
- * instructions a 300-block run), the effects here about 90 */
-static uint8_t pair[2][2] = {{0, 1}, {2, 3}};
-static const uint8_t ENG_COST[DR_ENGINES] = {13, 14, 9, 7, 7, 7, 0, 17, 10, 19, 14, 11};
+/* which layers each core runs: set 0 here (with the effects), set 1 on the second core; any split, chosen each block
+ * so the two cores carry about the same. Costs, roughly, in the host's millions of instructions a 100-block run: a
+ * voice of each engine at its busiest (SMEAR: the layer), the effects 32 and more with punches and macros in */
+static uint8_t lay[2][DR_LAYERS] = {{0, 1}, {2, 3}}, lay_n[2] = {2, 2};
+static uint8_t core_split = 0xC;                                 /* bit i: layer i on the second core */
+static const uint8_t ENG_COST[DR_ENGINES] = {55, 80, 75, 43, 45, 30, 0, 83, 35, 80, 50, 60};   /* tenths, a voice */
 static void pairs_balance(void)
 {
-    static const uint8_t PR[3][4] = {{0, 1, 2, 3}, {0, 2, 1, 3}, {0, 3, 1, 2}};
-    float c[DR_LAYERS], best = 1e9f, now = 0.0f;
-    uint32_t bi = 0, bs = 0;
+    static const uint8_t PU_COST[PU_N] = {7, 3, 3, 13, 7, 7, 3, 7, 3, 3, 7, 7};
+    float c[DR_LAYERS], fx = 32.0f, best = 1e9f, now = 0.0f;
+    uint32_t bm = core_split;
+    for (uint32_t i = 0; i < PU_N; i++) if ((E.punch >> i) & 1u) fx += (float)PU_COST[i] * 0.2f;
+    if (E.macro[MC_RUNAWAY]) fx += 3.0f;
+    if (E.macro[MC_RUNOFF]) fx += 3.0f;
+    if (E.macro[MC_DELUGE]) fx += 11.0f;
     for (uint32_t i = 0; i < DR_LAYERS; i++) {
         const dr_layer_t *e = &E.L[i];
         if (!e->on && L[i].fade <= 0.0f) { c[i] = 0.0f; continue; }
-        float nv = (float)(e->nv < 1u ? 1u : e->nv > DR_VOICES ? DR_VOICES : e->nv), pv = (float)ENG_COST[e->engine];
-        if (e->engine == DR_SWARM) pv *= 0.3f + 0.7f * (float)(1u + (e->deep[0] * 4u + 63u) / 127u) / 5.0f + (e->deep[1] ? 0.3f : 0.0f);
-        c[i] = 3.0f + (e->engine == DR_SMEAR ? 5.0f : pv * nv);
+        float nv = (float)(e->nv < 1u ? 1u : e->nv > DR_VOICES ? DR_VOICES : e->nv), pv = (float)ENG_COST[e->engine] * 0.1f;
+        if (e->engine == DR_SWARM) pv *= 0.2f + 0.8f * (float)(1u + (e->deep[0] * 4u + 63u) / 127u) / 5.0f;
+        c[i] = 1.0f + (e->engine == DR_SMEAR ? 4.0f : pv * nv);
     }
-    for (uint32_t k = 0; k < 3u; k++)
-        for (uint32_t sw = 0; sw < 2u; sw++) {
-            const uint8_t *p = PR[k];
-            float a = c[p[sw ? 2 : 0]] + c[p[sw ? 3 : 1]], b = c[p[sw ? 0 : 2]] + c[p[sw ? 1 : 3]];
-            float m = 90.0f + a > b ? 90.0f + a : b;
-            if (m < best) { best = m; bi = k; bs = sw; }
-        }
-    {   /* (the pairing now, to keep it unless another is clearly better) */
-        float a = c[pair[0][0]] + c[pair[0][1]], b = c[pair[1][0]] + c[pair[1][1]];
-        now = 90.0f + a > b ? 90.0f + a : b;
+    for (uint32_t m = 0; m < 16u; m++) {                         /* every split: the worse core's load */
+        float a = fx, b = 0.0f;
+        for (uint32_t i = 0; i < DR_LAYERS; i++) { if ((m >> i) & 1u) b += c[i]; else a += c[i]; }
+        float w = a > b ? a : b;
+        if (m == core_split) now = w;
+        if (w < best - 0.01f) { best = w; bm = m; }
     }
-    if (best < now * 0.95f) {
-        const uint8_t *p = PR[bi];
-        pair[0][0] = p[bs ? 2 : 0]; pair[0][1] = p[bs ? 3 : 1];
-        pair[1][0] = p[bs ? 0 : 2]; pair[1][1] = p[bs ? 1 : 3];
-    }
+    if (bm != core_split && best < now * 0.95f) core_split = (uint8_t)bm;   /* (kept unless another is clearly better) */
+    lay_n[0] = lay_n[1] = 0;
+    for (uint32_t i = 0; i < DR_LAYERS; i++) { uint32_t k = (core_split >> i) & 1u; lay[k][lay_n[k]++] = (uint8_t)i; }
 }
 static void layers_run(uint32_t first)
 {
@@ -980,8 +980,8 @@ static void layers_run(uint32_t first)
     float *mono = first ? monoB : monoA, *vo = first ? vB : vA;
     float *bL = first ? busL2 : busL, *bR = first ? busR2 : busR, *cap = first ? capB : capA;
     for (i = 0; i < n; i++) bL[i] = bR[i] = cap[i] = 0.0f;
-    for (uint32_t q = 0; q < 2u; q++) {
-        li = pair[first ? 1 : 0][q];
+    for (uint32_t q = 0; q < lay_n[first ? 1 : 0]; q++) {
+        li = lay[first ? 1 : 0][q];
         layer_t *l = &L[li];
         const dr_layer_t *c = &E.L[li];
         uint32_t nv = c->nv < 1u ? 1u : c->nv > DR_VOICES ? DR_VOICES : c->nv;
