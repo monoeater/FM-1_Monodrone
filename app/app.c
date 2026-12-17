@@ -274,6 +274,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t i;
     float gain = out_open ? (float)master_q12 * (1.0f / 4096.0f) * 8300000.0f : 0.0f;
     if (n > APP_BLOCK) n = APP_BLOCK;
+    dr_cpu = (uint8_t)(plat_cpu_pct() > 255u ? 255u : plat_cpu_pct());   /* (for the render's CPU guard) */
     dr_render(out_f, n);
     for (i = 0; i < n; i++) {
         gain_now += (gain - gain_now) * 0.004f;
@@ -1045,7 +1046,8 @@ static void draw_header(void)
         if (overloads != seen) { seen = overloads; red_until = now + 2000u; }
         int_text((int32_t)plat_cpu_pct(), t); text_cat(t, "%");
         if (!plat_cpu2_on()) text_cat(t, " 1C");
-        cv_text(232 - text_w(&FONT_XS, t), 6, &FONT_XS, t, now < red_until || plat_cpu_pct() > 85u ? K_BLOOD : K_LINE);
+        if (dr_thinned) text_cat(t, " THIN");          /* (the guard has thinned the layers to keep up) */
+        cv_text(232 - text_w(&FONT_XS, t), 6, &FONT_XS, t, now < red_until || plat_cpu_pct() > 85u ? K_BLOOD : dr_thinned ? K_RUST : K_LINE);
     }
     cv_blit(0, 0);
 }

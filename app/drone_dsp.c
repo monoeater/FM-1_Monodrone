@@ -33,6 +33,7 @@ static dr_ctl_t E;                       /* what the render hears: dr_ctl with t
 volatile uint8_t dr_meter[DR_LAYERS + 1];
 volatile int8_t dr_scope[64];
 volatile uint32_t dr_events;
+volatile uint8_t dr_cpu, dr_thinned;
 
 /* ------------------------------------------------------------------------------------------------- helpers --- */
 static uint32_t rng_state = 0x9E3779B9u;
@@ -135,6 +136,7 @@ typedef struct {
     float level;                        /* K4 and push, glided */
     float p[3];                         /* K1..K3, glided, 0..1 */
     float dp[DR_DEEP];                  /* the deeper settings, glided, 0..1 */
+    float scap;                         /* SWARM's saws a voice allowed (the CPU guard thins them), glided */
     float gl, gr;                       /* its pan */
     float meter, dc;
     wander_t wk, we;                    /* drift of K1; the engine's own slow wander (sweeps, sag, fading) */
@@ -183,7 +185,7 @@ static inline float saw(float *ph, float dt)
 
 /* Each engine fills out[n] (mono) for one voice, its frequency glided f0..f1 across the block, with K1..K3 a, b, c
  * (0..1) and ew, the layer's slow wander (-1..1). */
-typedef struct { float a, b, c, ew, nvf; float d[DR_DEEP]; } ek_t;   /* the knobs, the wander, 1 / voices, the deeper five */
+typedef struct { float a, b, c, ew, nvf; float d[DR_DEEP]; float scap; } ek_t;   /* the knobs, the wander, 1 / voices, the deeper five */
 /* the deeper settings (the ENGINE pages): at DR_DEEP_DEF each engine sounds as it did before they existed */
 const uint8_t DR_DEEP_DEF[DR_ENGINES][DR_DEEP] = {
     {0, 64, 0, 67, 0, 0, 0, 0},        /* HIVE: INTERVAL, SUB, FOLD, TONE | ASYM, SELF, WOBBLE, SUB OCT */
@@ -244,7 +246,7 @@ static void eng_swarm(voice_t *v, float *out, uint32_t n, float f0, float f1, co
     /* ENGINE: VOICES, SHAPE, MODE, SWEEP; ENGINE 2: TRACK, SUB, NOISE, SLOPE */
     static const uint8_t ORD[5] = {2, 1, 3, 0, 4};               /* VOICES: the middle saw first, then outward */
     float sp = k->a * k->a * 0.04f, ratio[5], w[5], inc = f0 * ISR, dinc = (f1 - f0) * ISR / (float)n;
-    float cnt = 1.0f + k->d[0] * 4.0f, sw = 0.0f, sh = k->d[1], mode = k->d[2] * 2.0f;
+    float cnt = minf_(1.0f + k->d[0] * 4.0f, k->scap), sw = 0.0f, sh = k->d[1], mode = k->d[2] * 2.0f;   /* (the guard's cap) */
     float base = k->d[4] >= 0.999f ? f1 : 110.0f * fm_exp2f(k->d[4] * fm_log2f(f1 * (1.0f / 110.0f)));   /* TRACK */
     float cut = base * fm_exp2f(k->b * 6.5f + k->d[3] * 2.5f * k->ew) + 30.0f;    /* SWEEP: the filter wanders */
     svfc_t fc;
@@ -891,6 +893,7 @@ void dr_init(void)
         L[i].r = 0x51ED27u * (i + 1u);
         layer_reset(&L[i], i);
         L[i].eng = L[i].pend = dr_ctl.L[i].engine;
+        L[i].scap = 5.0f;
         for (uint32_t k = 0; k < DR_DEEP; k++) L[i].dp[k] = u7(dr_ctl.L[i].deep[k]);
         L[i].sw = 1.0f;
         for (uint32_t k = 0; k < 3; k++) L[i].p[k] = u7(dr_ctl.L[i].p[k]);
@@ -946,6 +949,60 @@ static inline float note_lp2(const volatile dr_layer_t *c, uint32_t k)
 static uint8_t lay[2][DR_LAYERS] = {{0, 1}, {2, 3}}, lay_n[2] = {2, 2};
 static uint8_t core_split = 0xC;                                 /* bit i: layer i on the second core */
 static const uint8_t ENG_COST[DR_ENGINES] = {55, 80, 75, 43, 45, 30, 0, 83, 35, 80, 50, 60};   /* tenths, a voice */
+/* the CPU guard: over 86 % (dr_cpu, the platform's smoothed reading), a step thinner every quarter second (well over, faster): the costliest
+ * layer loses work, a SWARM its outer saws first (down to one), then any layer its top chord note (down to one).
+ * Under 70 % for a while, the last step comes back (more slowly each time it had to go again at once) */
+static uint8_t thin_v[DR_LAYERS], thin_s[DR_LAYERS], th_n;
+static uint16_t th_stack[DR_LAYERS * 8u];                      /* each step: what it was before, the layer, saws or a note */
+static float th_wait, th_calm, th_need = 2.0f, th_since_back = 99.0f;
+static float layer_cost(uint32_t i)
+{
+    const dr_layer_t *e = &E.L[i];
+    if (!e->on && L[i].fade <= 0.0f) return 0.0f;
+    uint32_t n0 = e->nv < 1u ? 1u : e->nv > DR_VOICES ? DR_VOICES : e->nv, nvv = n0 > 1u + thin_v[i] ? n0 - thin_v[i] : 1u;
+    float pv = (float)ENG_COST[e->engine] * 0.1f;
+    if (e->engine == DR_SWARM) {
+        uint32_t saws = 1u + (e->deep[0] * 4u + 63u) / 127u, cap = 5u - thin_s[i];
+        pv *= 0.2f + 0.8f * (float)(saws < cap ? saws : cap) / 5.0f;
+    }
+    return 1.0f + (e->engine == DR_SMEAR ? 4.0f : pv * (float)nvv);
+}
+static void guard(float bt)
+{
+    th_wait -= bt; th_since_back += bt;
+    if (dr_cpu >= 86u) {
+        th_calm = 0.0f;
+        if (th_wait > 0.0f || th_n >= DR_LAYERS * 8u) return;
+        int best = -1; float bc = 0.0f; uint32_t kind = 0;
+        for (uint32_t i = 0; i < DR_LAYERS; i++) {               /* the costliest layer that can still thin */
+            const dr_layer_t *e = &E.L[i];
+            uint32_t n0 = e->nv < 1u ? 1u : e->nv > DR_VOICES ? DR_VOICES : e->nv, saws = 1u + (e->deep[0] * 4u + 63u) / 127u;
+            int can_s = e->engine == DR_SWARM && 5u - thin_s[i] > 1u && saws > 1u;
+            int can_v = n0 > 1u + thin_v[i];
+            float cst = layer_cost(i);
+            if ((can_s || can_v) && cst > bc) { bc = cst; best = (int)i; kind = can_s ? 1u : 0u; }
+        }
+        if (best < 0) return;
+        uint32_t prev = kind ? thin_s[best] : thin_v[best];
+        if (kind) {                                              /* (a SWARM: one saw under what it plays now) */
+            uint32_t saws = 1u + (E.L[best].deep[0] * 4u + 63u) / 127u;
+            if (5u - thin_s[best] > saws) thin_s[best] = (uint8_t)(5u - saws);
+            thin_s[best]++;
+        } else thin_v[best]++;
+        th_stack[th_n++] = (uint16_t)(prev << 4 | (uint32_t)best << 1 | kind);
+        if (th_since_back < 3.0f && th_need < 16.0f) th_need *= 2.0f;   /* (it came back too soon: wait longer next time) */
+        th_wait = dr_cpu >= 100u ? 0.08f : 0.25f;                /* (well over: faster) */
+    } else if (dr_cpu <= 70u && th_n) {
+        th_calm += bt;
+        if (th_calm >= th_need) {
+            uint32_t a = th_stack[--th_n], li = (a >> 1) & 3u;
+            if (a & 1u) thin_s[li] = (uint8_t)(a >> 4); else thin_v[li] = (uint8_t)(a >> 4);
+            th_calm = 0.0f; th_since_back = 0.0f;
+        }
+    } else th_calm = 0.0f;
+    if (!th_n && th_since_back > 30.0f) th_need = 2.0f;
+    dr_thinned = th_n;
+}
 static void pairs_balance(void)
 {
     static const uint8_t PU_COST[PU_N] = {7, 3, 3, 13, 7, 7, 3, 7, 3, 3, 7, 7};
@@ -957,10 +1014,8 @@ static void pairs_balance(void)
     if (E.macro[MC_DELUGE]) fx += 11.0f;
     for (uint32_t i = 0; i < DR_LAYERS; i++) {
         const dr_layer_t *e = &E.L[i];
-        if (!e->on && L[i].fade <= 0.0f) { c[i] = 0.0f; continue; }
-        float nv = (float)(e->nv < 1u ? 1u : e->nv > DR_VOICES ? DR_VOICES : e->nv), pv = (float)ENG_COST[e->engine] * 0.1f;
-        if (e->engine == DR_SWARM) pv *= 0.2f + 0.8f * (float)(1u + (e->deep[0] * 4u + 63u) / 127u) / 5.0f;
-        c[i] = 1.0f + (e->engine == DR_SMEAR ? 4.0f : pv * nv);
+        (void)e;
+        c[i] = layer_cost(i);
     }
     for (uint32_t m = 0; m < 16u; m++) {                         /* every split: the worse core's load */
         float a = fx, b = 0.0f;
@@ -985,6 +1040,8 @@ static void layers_run(uint32_t first)
         layer_t *l = &L[li];
         const dr_layer_t *c = &E.L[li];
         uint32_t nv = c->nv < 1u ? 1u : c->nv > DR_VOICES ? DR_VOICES : c->nv;
+        nv = nv > 1u + thin_v[li] ? nv - thin_v[li] : 1u;                 /* (the guard: its top notes out) */
+        l->scap += ((float)(5u - thin_s[li]) - l->scap) * clampf(bt * 15.0f, 0.0f, 1.0f);   /* (SWARM's outer saws fade) */
         float want = c->on ? 1.0f : 0.0f;
         float sw_t = 0.02f * fm_exp2f(u7(c->swell) * 11.0f);     /* 20 ms .. 41 s */
         float fk = bt / sw_t;
@@ -1041,7 +1098,7 @@ static void layers_run(uint32_t first)
         float pan = ((float)c->pan - 64.0f) * (1.0f / 64.0f);
         l->gl = fm_cosf((pan + 1.0f) * 0.25f * FM_PI);
         l->gr = fm_sinf((pan + 1.0f) * 0.25f * FM_PI);
-        ek_t ek = {l->p[0], l->p[1], l->p[2], ew, 1.0f / (float)nv, {l->dp[0], l->dp[1], l->dp[2], l->dp[3], l->dp[4], l->dp[5], l->dp[6], l->dp[7]}};
+        ek_t ek = {l->p[0], l->p[1], l->p[2], ew, 1.0f / (float)nv, {l->dp[0], l->dp[1], l->dp[2], l->dp[3], l->dp[4], l->dp[5], l->dp[6], l->dp[7]}, l->scap};
         /* the voices: each its own pitch (the chord's note, its drift, DETUNE's place, UNREST), in and out of the
          * chord over 40 ms; summed as their count's square root */
         float gt = 0.003f + u7(c->glide) * u7(c->glide) * 8.0f, gk = clampf(bt / gt * 2.0f, 0.0f, 1.0f);
@@ -1141,6 +1198,7 @@ void dr_render(float *lr, uint32_t n)
         j_kslow = E.morph ? clampf(bt * 3.0f / (0.1f + mt * mt * 20.0f), 0.0f, 1.0f) : 0.0f;
     }
     {   /* one pair of layers to the second core (if it runs), the other here; then theirs added to ours */
+        guard((float)n * ISR);
         pairs_balance();
         int two = plat_cpu2_run(layers_run, 2u);
         layers_run(0u);
