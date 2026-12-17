@@ -49,3 +49,24 @@ shot engine2.png
 tap EDIT
 wait 300
 shot engine.png
+# a choice turns one step a click: SCRAPE's OBJECT (layer 4), PLATE > BAR > BELL > PIPE
+tap EDIT
+wait 100
+expect page 15
+turn SELECT 2
+wait 100
+expect sel 3
+expect eng3 8
+expect deep30 0
+turn K4 1
+wait 100
+expect deep30 42
+turn K4 1
+wait 100
+expect deep30 85
+turn K4 5
+wait 100
+expect deep30 127
+turn K4 -1
+wait 100
+expect deep30 85

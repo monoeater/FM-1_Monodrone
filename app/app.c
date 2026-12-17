@@ -533,6 +533,18 @@ static void knob_value(uint32_t page, uint32_t k, char *t)
     int_text((v * 100 + 63) / 127, t);
 }
 
+/* a knob that picks one of n (ROT's RATIO, and the deeper settings that are steps): one click, one step; 0: smooth */
+static uint32_t knob_steps(uint32_t page, uint32_t k)
+{
+    uint32_t e = C->L[cur()].engine, d = page == PG_ENGINE ? (k == 3u ? 0u : 99u) : page == PG_ENGINE2 ? 1u + k : 99u;
+    if ((page == PG_LAYER || page == PG_ENGINE) && k == 0u && e == DR_ROT) return 16u;
+    if (d == 0u && (e == DR_SCRAPE || e == DR_CHAOS)) return 4u;
+    if (d == 0u && (e == DR_HOWL || e == DR_SWARM)) return 5u;
+    if (d == 0u && e == DR_HUM) return 2u;
+    if (d == 1u && e == DR_HIVE) return 4u;
+    return 0u;
+}
+
 static void page_set(uint32_t p)
 {
     ui.page = (uint8_t)p;
@@ -943,6 +955,11 @@ static void input(void)
         if (!r) continue;
         if (((btn >> B_ENV) & 1u) && (ui.page == PG_MACRO || ui.page == PG_MACRO2)) { *r = e > 0 ? 127u : 0u; ui.env_snap = 1; }
         else if (ui.page == PG_SCENE && k == 1u) *r = (uint8_t)(clamp((int32_t)land_of(*r) + (e > 0 ? 1 : -1), 0, NLAND - 1) * 16 + 8);   /* PLACE: one a click */
+        else if (knob_steps(ui.page, k)) {   /* a choice: one click, the next (each at its step's own value) */
+            int32_t n = (int32_t)knob_steps(ui.page, k) - 1, i = ((int32_t)*r * n + 63) / 127;
+            i = clamp(i + (e > 0 ? 1 : -1), 0, n);
+            *r = (uint8_t)((i * 127 + n / 2) / n);
+        }
         else *r = (uint8_t)clamp((int32_t)*r + accel(e), 0, 127);
         if (spring_on && !spring_turned) { spring_turned = 1; app_say("FOR NOW", "LET GO OF SEL: BACK"); }
         if (ui.page == PG_PUNCH) { ui.ptwist |= (uint16_t)(1u << (ui.pedit - 1u)); }
