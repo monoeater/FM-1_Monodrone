@@ -1117,27 +1117,26 @@ static void draw_engine_top(void)
     uint16_t ink = LAYER_INK[cur()];
     char t[24], nn[8];
     cv_begin(240, 90, K_BG);
-    cv_rect(4, 6, 15, 15, l->on ? ink : K_LINE);
+    cv_rect(6, 14, 15, 15, l->on ? ink : K_LINE);
     t[0] = (char)('1' + cur()); t[1] = 0;
-    cv_text(8, 5, &FONT_B, t, l->on ? K_BG : K_ASH);
-    cv_text(26, 2, &FONT_L, ENG_NAME[l->engine], l->on ? ink : K_ASH);
+    cv_text(10, 13, &FONT_B, t, l->on ? K_BG : K_ASH);
+    cv_text(28, 8, &FONT_L, ENG_NAME[l->engine], l->on ? ink : K_ASH);
     t[0] = 0;
     for (uint32_t j = 0; j < l->nv; j++) { note_name(l->note[j], nn); if (j) text_cat(t, " "); text_cat(t, nn); }
-    cv_text(26, 36, &FONT_XS, t, K_BONE);
-    cv_text(26, 48, &FONT_XS, l->on ? "IN" : "OUT (SEQ)", K_ASH);
+    cv_text(28, 50, &FONT_XS, t, K_BONE);
+    cv_text(28, 66, &FONT_XS, l->on ? "IN" : "OUT (SEQ)", K_ASH);
     {   /* the output's shape */
-        int32_t bx = 150, by = 4, bw = 86, bh = 52, py = 0;
+        int32_t bx = 150, by = 10, bw = 84, bh = 70, py = 0;
         cv_rect(bx, by, bw, 1, K_LINE); cv_rect(bx, by + bh - 1, bw, 1, K_LINE);
         cv_rect(bx, by, 1, bh, K_LINE); cv_rect(bx + bw - 1, by, 1, bh, K_LINE);
         cv_rect(bx + 1, by + bh / 2, bw - 2, 1, K_PANEL);
         for (int32_t i = 0; i < 64; i++) {
             int32_t y = by + bh / 2 - (int32_t)dr_scope[i] * (bh / 2 - 3) / 127;
-            if (i) { int32_t a = py < y ? py : y, b = py < y ? y : py; cv_rect(bx + 11 + i, a, 1, b - a + 1, ink); }
+            if (i) { int32_t a = py < y ? py : y, b = py < y ? y : py; cv_rect(bx + 10 + i, a, 1, b - a + 1, ink); }
             py = y;
         }
     }
-    cv_rect(0, 64, 240, 1, K_LINE);
-    cv_text(8, 70, &FONT_XS, ui.page == PG_ENGINE ? "ENGINE EDIT 1/2   EDIT: 2/2" : "ENGINE EDIT 2/2   EDIT: 1/2", K_ASH);
+    cv_rect(0, 89, 240, 1, K_LINE);
     cv_blit(0, 24);
 }
 static void draw_engine_grid(void)
