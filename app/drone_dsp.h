@@ -12,7 +12,7 @@
 
 #define DR_LAYERS 4
 #define DR_VOICES 4
-#define DR_DEEP 5             /* each engine's deeper settings (the ENGINE pages) */
+#define DR_DEEP 8             /* each engine's deeper settings (the ENGINE pages) */
 enum { DR_HIVE, DR_SWARM, DR_ROT, DR_WIND, DR_HOWL, DR_GEIGER, DR_SMEAR, DR_HUM, DR_SCRAPE, DR_CHOIR, DR_STATIC,
        DR_CHAOS, DR_ENGINES };
 /* the punches (held with FX): bit i of dr_ctl.punch */
@@ -40,7 +40,7 @@ typedef struct {
     uint8_t drift;       /* its own slow wander: pitch and K1 */
     uint8_t pan;         /* 64 = centre */
     uint8_t push;        /* the key's pressure: louder and brighter (not saved) */
-    uint8_t deep[DR_DEEP];   /* ENGINE and ENGINE 2: the engine's five deeper settings (DR_DEEP_DEF: as it was) */
+    uint8_t deep[DR_DEEP];   /* ENGINE and ENGINE 2: the engine's eight deeper settings (DR_DEEP_DEF: as it was) */
 } dr_layer_t;
 
 typedef struct {

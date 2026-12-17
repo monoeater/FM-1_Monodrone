@@ -1,0 +1,11 @@
+# a store from v2's first test builds (12: five deeper settings a layer) loads widened: the scenes kept, the deeper
+# settings at their engines' defaults
+wait 1000
+expect mkv12 1
+reboot
+wait 1000
+expect scname1 81
+expect sceng1 1
+expect scdeep100 127
+expect scdeep203 67
+expect scdeep4 64

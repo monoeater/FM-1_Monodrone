@@ -1,27 +1,43 @@
-# EDIT: SHAPE, ENGINE, ENGINE 2, round. ENGINE's K1..K3 are the layer's three, K4 the first deeper one; ENGINE 2 the
-# other four. A new engine starts at its own defaults; the deeper settings are saved with the scene
+# EDIT: SHAPE. EDIT twice quickly: the engine edit, its first four (deeper settings 1-4); there EDIT turns to the other
+# four and back; any other button leaves it (for LAYER). A new engine starts at its own defaults; saved with the scene
 wait 1200
 tap EDIT
-wait 100
+wait 600
 expect page 1
+tap EDIT
+wait 600
+expect page 1
+tap EDIT
+wait 100
 tap EDIT
 wait 100
 expect page 15
 tap EDIT
-wait 100
+wait 600
 expect page 16
 tap EDIT
+wait 600
+expect page 15
+tap GLO
 wait 100
-expect page 1
+expect page 2
 tap EDIT
 wait 100
 tap EDIT
 wait 100
-expect page 16
+expect page 15
+tap HOME
+wait 100
+expect page 0
+tap EDIT
+wait 100
+tap EDIT
+wait 100
+expect page 15
 expect eng0 4
 expect deep00 0
 expect deep01 64
-turn K1 10
+turn K2 10
 wait 100
 expect deep01 74
 turn ALGO 1
@@ -33,40 +49,53 @@ turn ALGO -1
 wait 300
 expect eng0 4
 expect deep01 64
-turn K2 5
+tap EDIT
+wait 600
+expect page 16
+turn K1 5
 wait 100
-expect deep02 69
+expect deep04 69
 tap SAVE
 wait 400
-expect scdeep2 69
+expect page 0
+expect scdeep4 69
+tap EDIT
+wait 100
+tap EDIT
+wait 100
 turn SELECT 1
 wait 100
-expect page 16
+expect page 15
 expect sel 1
 tap PLAY
 wait 2500
-shot engine2.png
+expect page 0
+tap EDIT
+wait 100
 tap EDIT
 wait 300
 shot engine.png
+tap EDIT
+wait 300
+shot engine2.png
 # a choice turns one step a click: SCRAPE's OBJECT (layer 4), PLATE > BAR > BELL > PIPE
 tap EDIT
-wait 100
-expect page 15
+wait 600
 turn SELECT 2
 wait 100
+expect page 15
 expect sel 3
 expect eng3 8
 expect deep30 0
-turn K4 1
+turn K1 1
 wait 100
 expect deep30 42
-turn K4 1
+turn K1 1
 wait 100
 expect deep30 85
-turn K4 5
+turn K1 5
 wait 100
 expect deep30 127
-turn K4 -1
+turn K1 -1
 wait 100
 expect deep30 85
