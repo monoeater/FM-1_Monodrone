@@ -251,18 +251,28 @@ static void eng_swarm(voice_t *v, float *out, uint32_t n, float f0, float f1, co
     float drive = 1.0f + k->c * k->c * 10.0f, dmk = 0.6f / sat(0.3f * drive), sb = k->d[5], nz = k->d[6] * 0.8f;
     int two = k->d[7] >= 0.5f;                                   /* SLOPE: 12 or 24 dB */
     for (uint32_t j = 0; j < 5; j++) { ratio[j] = 1.0f + SPREAD[j] * sp; w[ORD[j]] = clampf(cnt - (float)j, 0.0f, 1.0f); sw += w[ORD[j]]; }
-    float g = 0.22f * fm_sqrtf(5.0f / sw);
+    float g = 0.22f * fm_sqrtf(5.0f / sw), ph[5], rt[5], wt[5], sh1 = 1.0f - sh;
+    uint32_t na = 0, ix[5];
+    for (uint32_t j = 0; j < 5; j++)                             /* (only the saws VOICES has in: their phases here) */
+        if (w[j] > 0.0f) { ix[na] = j; ph[na] = v->ph[j]; rt[na] = ratio[j]; wt[na] = w[j]; na++; }
     for (uint32_t i = 0; i < n; i++, inc += dinc) {
         float s = 0.0f, lo, bp, hp;
-        for (uint32_t j = 0; j < 5; j++) {
-            float di = inc * ratio[j], y = saw(&v->ph[j], di);
-            if (sh > 0.0f) {                                     /* SHAPE: less the saw half a turn on, a square */
-                float t2 = v->ph[j] + 0.5f;
-                if (t2 >= 1.0f) t2 -= 1.0f;
-                y -= sh * (2.0f * t2 - 1.0f - blep(t2, di));
+        if (sh <= 0.0f)
+            for (uint32_t j = 0; j < na; j++) {
+                float di = inc * rt[j], t = ph[j] + di;
+                if (t >= 1.0f) t -= 1.0f;
+                ph[j] = t;
+                s += (2.0f * t - 1.0f - blep(t, di)) * wt[j];
             }
-            s += y * w[j];
-        }
+        else                                                     /* SHAPE: less the saw half a turn on, a square */
+            for (uint32_t j = 0; j < na; j++) {
+                float di = inc * rt[j], t = ph[j] + di;
+                if (t >= 1.0f) t -= 1.0f;
+                ph[j] = t;
+                float u = t - 0.5f, y = (2.0f * t - 1.0f) * sh1 - blep(t, di) - (u < 0.0f ? sh : -sh);
+                if (u > -di && u < di) y += sh * blep(u < 0.0f ? t + 0.5f : u, di);   /* (its step smoothed only near it) */
+                s += y * wt[j];
+            }
         if (sb > 0.0f) s += saw(&v->ph[5], inc * 0.5f) * sb * 1.5f;   /* SUB: a saw an octave under */
         if (nz > 0.0f) s += rndf(&v->r) * nz;                    /* NOISE into the filter */
         svf_run(&v->f[0], &fc, s * g, &lo, &bp, &hp);
@@ -274,6 +284,7 @@ static void eng_swarm(voice_t *v, float *out, uint32_t n, float f0, float f1, co
         }
         out[i] = sat(f * drive) * dmk * 0.65f;
     }
+    for (uint32_t j = 0; j < na; j++) v->ph[ix[j]] = ph[j];
 }
 
 /* ROT: two-operator FM, the modulator feeding back on itself. a RATIO (16 steps, most of them inharmonic),
@@ -928,6 +939,40 @@ static inline float note_lp2(const volatile dr_layer_t *c, uint32_t k)
     return ((float)c->note[k] - 69.0f + ((float)c->tune - 64.0f) * (12.0f / 63.0f)) * (1.0f / 12.0f);
 }
 
+/* which layers each core runs: pair 0 here (with the effects), pair 1 on the second core. Chosen each block so the
+ * two cores carry about the same: a layer's cost is its engine's per voice (counted on the host, in millions of
+ * instructions a 300-block run), the effects here about 90 */
+static uint8_t pair[2][2] = {{0, 1}, {2, 3}};
+static const uint8_t ENG_COST[DR_ENGINES] = {13, 14, 9, 7, 7, 7, 0, 17, 10, 19, 14, 11};
+static void pairs_balance(void)
+{
+    static const uint8_t PR[3][4] = {{0, 1, 2, 3}, {0, 2, 1, 3}, {0, 3, 1, 2}};
+    float c[DR_LAYERS], best = 1e9f, now = 0.0f;
+    uint32_t bi = 0, bs = 0;
+    for (uint32_t i = 0; i < DR_LAYERS; i++) {
+        const dr_layer_t *e = &E.L[i];
+        if (!e->on && L[i].fade <= 0.0f) { c[i] = 0.0f; continue; }
+        float nv = (float)(e->nv < 1u ? 1u : e->nv > DR_VOICES ? DR_VOICES : e->nv), pv = (float)ENG_COST[e->engine];
+        if (e->engine == DR_SWARM) pv *= 0.3f + 0.7f * (float)(1u + (e->deep[0] * 4u + 63u) / 127u) / 5.0f + (e->deep[1] ? 0.3f : 0.0f);
+        c[i] = 3.0f + (e->engine == DR_SMEAR ? 5.0f : pv * nv);
+    }
+    for (uint32_t k = 0; k < 3u; k++)
+        for (uint32_t sw = 0; sw < 2u; sw++) {
+            const uint8_t *p = PR[k];
+            float a = c[p[sw ? 2 : 0]] + c[p[sw ? 3 : 1]], b = c[p[sw ? 0 : 2]] + c[p[sw ? 1 : 3]];
+            float m = 90.0f + a > b ? 90.0f + a : b;
+            if (m < best) { best = m; bi = k; bs = sw; }
+        }
+    {   /* (the pairing now, to keep it unless another is clearly better) */
+        float a = c[pair[0][0]] + c[pair[0][1]], b = c[pair[1][0]] + c[pair[1][1]];
+        now = 90.0f + a > b ? 90.0f + a : b;
+    }
+    if (best < now * 0.95f) {
+        const uint8_t *p = PR[bi];
+        pair[0][0] = p[bs ? 2 : 0]; pair[0][1] = p[bs ? 3 : 1];
+        pair[1][0] = p[bs ? 0 : 2]; pair[1][1] = p[bs ? 1 : 3];
+    }
+}
 static void layers_run(uint32_t first)
 {
     uint32_t i, li, n = j_n;
@@ -935,7 +980,8 @@ static void layers_run(uint32_t first)
     float *mono = first ? monoB : monoA, *vo = first ? vB : vA;
     float *bL = first ? busL2 : busL, *bR = first ? busR2 : busR, *cap = first ? capB : capA;
     for (i = 0; i < n; i++) bL[i] = bR[i] = cap[i] = 0.0f;
-    for (li = first; li < first + 2u; li++) {
+    for (uint32_t q = 0; q < 2u; q++) {
+        li = pair[first ? 1 : 0][q];
         layer_t *l = &L[li];
         const dr_layer_t *c = &E.L[li];
         uint32_t nv = c->nv < 1u ? 1u : c->nv > DR_VOICES ? DR_VOICES : c->nv;
@@ -1094,7 +1140,8 @@ void dr_render(float *lr, uint32_t n)
         j_detune = d * d; j_unrest = u * u;
         j_kslow = E.morph ? clampf(bt * 3.0f / (0.1f + mt * mt * 20.0f), 0.0f, 1.0f) : 0.0f;
     }
-    {   /* layers 2 and 3 to the second core (if it runs), 0 and 1 here; then theirs added to ours */
+    {   /* one pair of layers to the second core (if it runs), the other here; then theirs added to ours */
+        pairs_balance();
         int two = plat_cpu2_run(layers_run, 2u);
         layers_run(0u);
         if (two && plat_cpu2_wait() != 0) two = 0;                /* (given up: the job dropped) */
