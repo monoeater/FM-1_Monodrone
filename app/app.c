@@ -762,8 +762,10 @@ static void input(void)
     /* SAVE pressed twice (within 0.4 s): rename the scene. K1 the cursor, K2 the letter; SAVE keeps it (and saves),
      * any other button lets it go */
     if (ui.rn && (bdown & ~(1u << B_SAVE))) { ui.rn = 0; app_say("NAME", "AS IT WAS"); }
-    /* the engine edit: any other button leaves it, for LAYER, and then does what it does (HOME: LAYER, let go) */
-    if ((ui.page == PG_ENGINE || ui.page == PG_ENGINE2) && (bdown & ~((1u << B_EDIT) | (1u << B_HOME)))) page_set(PG_LAYER);
+    /* the engine edit: any other button leaves it, for LAYER, and then does what it does (HOME: LAYER, let go); SEQ
+     * and PLAY do what they do and leave it be */
+    if ((ui.page == PG_ENGINE || ui.page == PG_ENGINE2) &&
+        (bdown & ~((1u << B_EDIT) | (1u << B_HOME) | (1u << B_SEQ) | (1u << B_PLAY)))) page_set(PG_LAYER);
     if ((bdown >> B_SAVE) & 1u) {
         if (ui.rn) { rename_keep(); ui.save_used = 1; ui.save_t = 0; }
         else if (now - ui.save_t < 400u) {

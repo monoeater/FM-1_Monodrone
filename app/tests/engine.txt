@@ -69,11 +69,14 @@ expect page 15
 expect sel 1
 tap PLAY
 wait 2500
-expect page 0
-tap EDIT
-wait 100
-tap EDIT
+expect page 15
+tap SEQ
 wait 300
+expect page 15
+expect on1 0
+tap SEQ
+wait 300
+expect on1 1
 shot engine.png
 tap EDIT
 wait 300
