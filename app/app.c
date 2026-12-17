@@ -35,7 +35,8 @@ static const uint16_t LAYER_INK[DR_LAYERS] = {K_TOX, K_RUST, K_ICE, RGB(200, 70,
 /* --------------------------------------------------------------------------------------------- the scenes --- */
 #define NSCENES 16
 #define SC_MAGIC 0x4F4E444Du             /* "MDNO" */
-#define SC_VERSION 11u                   /* 11: GLIDE starts at 3 ms (an untouched 30 is set to 0) */
+#define SC_VERSION 12u                   /* 12: each layer's five deeper settings (the ENGINE pages; older: widened) */
+#define SC_VERSION_11 11u                /* 11: GLIDE starts at 3 ms (an untouched 30 is set to 0) */
 #define SC_VERSION_10 10u                /* 10: places stored place*16+8 (CHANNEL, the seventh); 9: place*21+10 */
 #define SC_VERSION_9 9u
 #define SC_VERSION_8 8u                  /* 8: scenes 9..16 their own (a 7 or before: scenes_upgrade) */
@@ -55,6 +56,35 @@ typedef struct {
     uint8_t pk[PU_N][4];                 /* the punches' own knobs (one set, not per scene) */
 } store_t;
 static store_t st;
+/* the layout before 12: a layer 17 bytes (no deeper settings), a scene 103, the store 1708 (the punches' after) */
+#define OLD_LAYER 17u
+#define OLD_SCENE (DR_LAYERS * OLD_LAYER + FX_N + MOD_N + GL_N + 10u + 1u)
+#define OLD_HEAD 12u
+#define OLD_STORE (OLD_HEAD + NSCENES * OLD_SCENE + PU_N * 4u)
+_Static_assert(sizeof(dr_layer_t) == OLD_LAYER + DR_DEEP, "dr_layer_t: the old 17 bytes, then the five");
+_Static_assert(offsetof(store_t, sc) == OLD_HEAD && offsetof(scene_t, L) == 0 && offsetof(dr_layer_t, deep) == OLD_LAYER, "store layout");
+_Static_assert(sizeof(scene_t) == OLD_SCENE + DR_LAYERS * DR_DEEP, "scene_t");
+/* a store of 11 or before, loaded as bytes into st (got of them): widened in place, every layer's deeper settings at
+ * its engine's own (it sounds as it did). Returns the length it would have had in this layout */
+static int store_widen(int got)
+{
+    uint8_t *b = (uint8_t *)&st;
+    int had_pk = got == (int)OLD_STORE;
+    if (!had_pk && got != (int)(OLD_HEAD + NSCENES * OLD_SCENE)) return -1;
+    if (had_pk) memmove(b + offsetof(store_t, pk), b + OLD_HEAD + NSCENES * OLD_SCENE, PU_N * 4u);
+    for (int32_t i = NSCENES - 1; i >= 0; i--) {         /* from the last: each lands at or after where it was */
+        uint8_t tmp[sizeof(scene_t)];
+        const uint8_t *o = b + OLD_HEAD + (uint32_t)i * OLD_SCENE;
+        for (uint32_t k = 0; k < DR_LAYERS; k++) {
+            memcpy(tmp + k * sizeof(dr_layer_t), o + k * OLD_LAYER, OLD_LAYER);
+            uint8_t e = o[k * OLD_LAYER + offsetof(dr_layer_t, engine)];
+            for (uint32_t j = 0; j < DR_DEEP; j++) tmp[k * sizeof(dr_layer_t) + OLD_LAYER + j] = DR_DEEP_DEF[e < DR_ENGINES ? e : 0][j];
+        }
+        memcpy(tmp + DR_LAYERS * sizeof(dr_layer_t), o + DR_LAYERS * OLD_LAYER, OLD_SCENE - DR_LAYERS * OLD_LAYER);
+        memcpy(&st.sc[i], tmp, sizeof tmp);
+    }
+    return had_pk ? (int)sizeof st : (int)offsetof(store_t, pk);
+}
 static dr_ctl_t *const C = (dr_ctl_t *)&dr_ctl;   /* the UI writes it; the render reads it (volatile there) */
 static int8_t octave = -2;               /* white key k plays 53 + k + 12 * octave: F1..G3 to start */
 static uint8_t dirty;
@@ -69,6 +99,7 @@ static void spring_back(void)
         const dr_layer_t *o = &spring.L[i];
         for (k = 0; k < 4u; k++) l->p[k] = o->p[k];
         l->tune = o->tune; l->glide = o->glide; l->swell = o->swell; l->drift = o->drift; l->pan = o->pan;
+        if (l->engine == o->engine) for (k = 0; k < DR_DEEP; k++) l->deep[k] = o->deep[k];
     }
     for (k = 0; k < FX_N; k++) C->fx[k] = spring.fx[k];
     for (k = 0; k < MOD_N; k++) C->mod[k] = spring.mod[k];
@@ -174,6 +205,7 @@ static void scene_build(scene_t *s, const fs_t *f, uint8_t land)
         if (!l->nv) l->note[l->nv++] = 48;
         for (j = l->nv; j < DR_VOICES; j++) l->note[j] = l->note[0];
         for (j = 0; j < 4u; j++) l->p[j] = f->l[k].k[j];
+        for (j = 0; j < DR_DEEP; j++) l->deep[j] = DR_DEEP_DEF[l->engine][j];
         l->swell = f->l[k].swell; l->drift = f->l[k].drift; l->pan = f->l[k].pan;
         s->L[k] = *l;
     }
@@ -217,7 +249,7 @@ static void scenes_upgrade(void)
 static int store_valid(void)
 {
     uint32_t i, k;
-    if (st.magic != SC_MAGIC || (st.version != SC_VERSION && st.version != 4u && st.version != SC_VERSION_5 && st.version != SC_VERSION_6 && st.version != SC_VERSION_7 && st.version != SC_VERSION_8 && st.version != SC_VERSION_9 && st.version != SC_VERSION_10) || st.cur >= NSCENES || st.octave_p3 > 5u || st.morph > 127u) return 0;
+    if (st.magic != SC_MAGIC || (st.version != SC_VERSION && st.version != 4u && st.version != SC_VERSION_5 && st.version != SC_VERSION_6 && st.version != SC_VERSION_7 && st.version != SC_VERSION_8 && st.version != SC_VERSION_9 && st.version != SC_VERSION_10 && st.version != SC_VERSION_11) || st.cur >= NSCENES || st.octave_p3 > 5u || st.morph > 127u) return 0;
     for (i = 0; i < NSCENES; i++)
         for (k = 0; k < DR_LAYERS; k++)
             if (st.sc[i].L[k].engine >= DR_ENGINES || !st.sc[i].L[k].nv || st.sc[i].L[k].nv > DR_VOICES) return 0;
@@ -252,15 +284,16 @@ void app_init(void)
     uint32_t i;
     int got = plat_store_load(OBJ_SCENES, &st, sizeof st);
     uint32_t was = st.version;
+    if (got > 0 && st.magic == SC_MAGIC && was < SC_VERSION) got = store_widen(got);   /* 11 and before: widened */
     if (got == (int)offsetof(store_t, pk) && st.version == 4u) {   /* saved by L8 or before: the punches as they were */
         st.version = SC_VERSION;
         for (i = 0; i < PU_N; i++) for (uint32_t k = 0; k < 4u; k++) st.pk[i][k] = DR_PK_DEF[i][k];
     } else if (got == (int)sizeof st && (st.version == SC_VERSION_5 || st.version == SC_VERSION_6)) {   /* L9..L11: FADE anew */
         st.version = SC_VERSION;
         for (i = 0; i < PU_N; i++) st.pk[i][3] = DR_PK_DEF[i][3];
-    } else if (got == (int)sizeof st && (st.version == SC_VERSION_7 || st.version == SC_VERSION_8 || st.version == SC_VERSION_9 || st.version == SC_VERSION_10)) st.version = SC_VERSION;   /* L12..L28 */
+    } else if (got == (int)sizeof st && (st.version == SC_VERSION_7 || st.version == SC_VERSION_8 || st.version == SC_VERSION_9 || st.version == SC_VERSION_10 || st.version == SC_VERSION_11)) st.version = SC_VERSION;   /* L12..v1.6 */
     else if (got != (int)sizeof st || st.version != SC_VERSION) got = -1;
-    if (got >= 0 && was < SC_VERSION && store_valid()) {
+    if (got >= 0 && was < SC_VERSION_11 && store_valid()) {
         for (i = 0; i < NSCENES; i++) for (uint32_t k = 0; k < DR_LAYERS; k++) if (st.sc[i].L[k].glide == 30u) st.sc[i].L[k].glide = 0;   /* GLIDE: 3 ms */
     }
     if (got >= 0 && was < SC_VERSION_10 && store_valid()) {
@@ -290,8 +323,8 @@ void app_init(void)
 }
 
 /* ------------------------------------------------------------------------------------------------ the UI --- */
-enum { PG_LAYER, PG_SHAPE, PG_MIX, PG_PAN, PG_DIRT, PG_FILTER, PG_DELAY, PG_REVERB, PG_WEATHER, PG_SCENE, PG_GLOBAL, PG_OUT, PG_MACRO, PG_PUNCH, PG_MACRO2, NPG };
-static const char *const PAGE_NAME[NPG] = {"LAYER", "SHAPE", "MIX", "PAN", "DIRT", "FILTER", "DELAY", "REVERB", "WEATHER", "SCENE", "GLOBAL", "OUT", "MACRO", "PUNCH", "MACRO 2"};
+enum { PG_LAYER, PG_SHAPE, PG_MIX, PG_PAN, PG_DIRT, PG_FILTER, PG_DELAY, PG_REVERB, PG_WEATHER, PG_SCENE, PG_GLOBAL, PG_OUT, PG_MACRO, PG_PUNCH, PG_MACRO2, PG_ENGINE, PG_ENGINE2, NPG };
+static const char *const PAGE_NAME[NPG] = {"LAYER", "SHAPE", "MIX", "PAN", "DIRT", "FILTER", "DELAY", "REVERB", "WEATHER", "SCENE", "GLOBAL", "OUT", "MACRO", "PUNCH", "MACRO 2", "ENGINE", "ENGINE 2"};
 static const char *const ENG_NAME[DR_ENGINES] = {"HIVE", "SWARM", "ROT", "WIND", "HOWL", "GEIGER", "SMEAR", "HUM",
                                                  "SCRAPE", "CHOIR", "STATIC", "CHAOS"};
 static const char *const ENG_K[DR_ENGINES][3] = {
@@ -299,11 +332,19 @@ static const char *const ENG_K[DR_ENGINES][3] = {
     {"FOCUS", "SWEEP", "RUMBLE"}, {"FEEDBK", "DAMP", "EXCITE"}, {"RATE", "RING", "FIRE"},
     {"SIZE", "SCATTER", "DENSITY"}, {"BUZZ", "RATTLE", "SAG"}, {"PRESS", "METAL", "GRIND"},
     {"VOWEL", "BREATH", "CROWD"}, {"TUNE", "SIGNAL", "FADE"}, {"CHAOS", "BREAK", "GRIT"}};
+/* each engine's deeper five (drone_dsp.c DR_DEEP_DEF): ENGINE's K4, then ENGINE 2's four */
+static const char *const ENG_D[DR_ENGINES][DR_DEEP] = {
+    {"SUB", "INTERVAL", "FOLD", "ASYM", "TONE"}, {"VOICES", "MODE", "DRIVE", "TRACK", "SHAPE"},
+    {"FINE", "GLIDE", "WEATHER", "CARRIER", "SUB"}, {"INTERVAL", "BALANCE", "GUST", "COLOUR", "DEPTH"},
+    {"OVERTONE", "DRIVE", "FLUTTER", "TWIN", "UNSTABLE"}, {"PITCH", "DECAY", "LOUD", "BURST", "POPS"},
+    {"MEMORY", "WINDOW", "REVERSE", "OCTAVES", "SHIFT"}, {"MAINS", "HARMONIC", "TONE", "DECAY", "RIPPLE"},
+    {"OBJECT", "STICK", "JITTER", "DECAY", "TILT"}, {"SIZE", "CLARITY", "VIBRATO", "VIB RATE", "BASS"},
+    {"BAND", "CRACKLE", "KEY SPEED", "SIG PITCH", "CARRIER"}, {"JUMPS", "HOLD", "BITS", "BEND", "BALANCE"}};
 static const char *const PAGE_K[NPG][4] = {
     {0, 0, 0, "LEVEL"}, {"TUNE", "GLIDE", "SWELL", "DRIFT"}, {"LVL 1", "LVL 2", "LVL 3", "LVL 4"},
     {"PAN 1", "PAN 2", "PAN 3", "PAN 4"}, {"DRIVE", "CRUSH", "RATE", "MIX"}, {"CUTOFF", "RESO", "MODE", "SWEEP"},
     {"TIME", "FDBK", "TONE", "MIX"}, {"SIZE", "DAMP", "MOD", "MIX"}, {"SPEED", "TIMBRE", "FILTER", "ROOM"},
-    {"MORPH", "PLACE", 0, 0}, {"DETUNE", "SUB", "HISS", "UNREST"}, {"LEVEL", "PAN", 0, 0}, {"ROT", "VAST", "NAUSEA", "STARVE"}, {0, 0, 0, 0}, {"TANGLE", "RUNAWAY", "RUNOFF", "DELUGE"}};
+    {"MORPH", "PLACE", 0, 0}, {"DETUNE", "SUB", "HISS", "UNREST"}, {"LEVEL", "PAN", 0, 0}, {"ROT", "VAST", "NAUSEA", "STARVE"}, {0, 0, 0, 0}, {"TANGLE", "RUNAWAY", "RUNOFF", "DELUGE"}, {0, 0, 0, 0}, {0, 0, 0, 0}};
 static const char *const PUNCH_NAME[PU_N] = {"BURN", "VOID", "SHATTER", "WARBLE", "INFINITE", "SHIMMER DOWN", "THROW",
                                               "RING", "DECIMATE", "GATE", "SCREAM", "ROTATE"};
 /* a punch's own knobs, while its key is held (drone_dsp.c DR_PK_DEF) */
@@ -413,12 +454,16 @@ static uint8_t *knob_ref(uint32_t page, uint32_t k)
     case PG_MACRO2: return &C->macro[MC_TANGLE + k];
     case PG_PUNCH: return k < 4u && ui.pedit && PUNCH_K[ui.pedit - 1u][k] ? &C->pk[ui.pedit - 1u][k] : 0;
     case PG_OUT: return k == 0 ? &l->p[3] : k == 1 ? &l->pan : 0;
+    case PG_ENGINE: return k < 3u ? &l->p[k] : &l->deep[0];
+    case PG_ENGINE2: return &l->deep[1u + k];
     }
     return 0;
 }
 static const char *knob_label(uint32_t page, uint32_t k)
 {
-    if (page == PG_LAYER && k < 3u) return ENG_K[C->L[cur()].engine][k];
+    if ((page == PG_LAYER || page == PG_ENGINE) && k < 3u) return ENG_K[C->L[cur()].engine][k];
+    if (page == PG_ENGINE) return ENG_D[C->L[cur()].engine][0];
+    if (page == PG_ENGINE2) return ENG_D[C->L[cur()].engine][1u + k];
     if (page == PG_PUNCH) return k < 4u && ui.pedit ? PUNCH_K[ui.pedit - 1u][k] : 0;
     return PAGE_K[page][k];
 }
@@ -429,6 +474,19 @@ static void knob_value(uint32_t page, uint32_t k, char *t)
     int32_t v = r ? *r : 0;
     t[0] = 0;
     if (!r) return;
+    if (page == PG_ENGINE || page == PG_ENGINE2) {   /* the deeper settings that are steps: their names */
+        uint32_t e = C->L[cur()].engine, d = page == PG_ENGINE ? (k == 3u ? 0u : 99u) : 1u + k;
+        static const char *const IVN[4] = {"UNISON", "5TH", "OCTAVE", "2 OCT"}, *const OBJ[4] = {"PLATE", "BAR", "BELL", "PIPE"},
+                                 *const JMP[4] = {"MIXED", "OCTAVES", "FIFTHS", "WILD"};
+        const char *nm = 0;
+        if (e == DR_HIVE && d == 1u) nm = IVN[v * 399 / 12700];
+        else if (e == DR_HUM && d == 0u) nm = v < 64 ? "50 HZ" : "60 HZ";
+        else if (e == DR_SCRAPE && d == 0u) nm = OBJ[v * 399 / 12700];
+        else if (e == DR_CHAOS && d == 0u) nm = JMP[v * 399 / 12700];
+        if (nm) { text_cat(t, nm); return; }
+        if (e == DR_HOWL && d == 0u) { text_cat(t, "X"); int_text(1 + v * 499 / 12700, t + 1); return; }
+        if (e == DR_SWARM && d == 0u) { int_text(1 + (v * 4 + 63) / 127, t); return; }
+    }
     if (page == PG_LAYER && k == 0 && C->L[cur()].engine == DR_ROT) {
         int32_t i = (int32_t)(v * 1599 / 12700), x = ROT_SHOW[i];   /* the ratio, in hundredths */
         int_text(x / 100, t);
@@ -477,7 +535,7 @@ static void knob_value(uint32_t page, uint32_t k, char *t)
 static void page_set(uint32_t p)
 {
     ui.page = (uint8_t)p;
-    app_say(PAGE_NAME[p], p == PG_LAYER || p == PG_SHAPE || p == PG_OUT ? ENG_NAME[C->L[cur()].engine] : "");
+    app_say(PAGE_NAME[p], p == PG_LAYER || p == PG_SHAPE || p == PG_OUT || p == PG_ENGINE || p == PG_ENGINE2 ? ENG_NAME[C->L[cur()].engine] : "");
 }
 static void layer_select(int32_t s)
 {
@@ -490,6 +548,7 @@ static void engine_set(uint32_t li, uint32_t e)
 {
     if (e >= DR_ENGINES || C->L[li].engine == e) return;
     C->L[li].engine = (uint8_t)e;
+    for (uint32_t j = 0; j < DR_DEEP; j++) C->L[li].deep[j] = DR_DEEP_DEF[e][j];
     dirty = 1;
     char t[8] = "LAYER ";
     t[6] = (char)('1' + li); t[7] = 0;
@@ -787,7 +846,8 @@ static void input(void)
         if (ui.fxmode) { ui.fxmode = 0; app_say("KEYS", "NOTES"); page_set(PG_LAYER); }   /* in FX mode, out of it to LAYER */
         else page_set(ui.page == PG_LAYER ? PG_SHAPE : ui.page == PG_SHAPE ? PG_OUT : PG_LAYER);
     }
-    if ((bdown >> B_EDIT) & 1u) page_set(PG_SHAPE);
+    if ((bdown >> B_EDIT) & 1u)          /* EDIT: SHAPE, then the engine's own pages, ENGINE and ENGINE 2, round */
+        page_set(ui.page == PG_SHAPE ? PG_ENGINE : ui.page == PG_ENGINE ? PG_ENGINE2 : PG_SHAPE);
     /* ENV: pressed elsewhere, MACRO; let go on MACRO or MACRO 2 with nothing done, the next (MACRO, MACRO 2, GLOBAL).
      * Held, a macro knob snaps: clockwise full, anticlockwise off. Held + GLO: every macro off (as MONOEATER.HARSH) */
     if ((bdown >> B_ENV) & 1u) {
@@ -911,7 +971,7 @@ static void input(void)
     if (any_on()) lb |= LED_PLAY_GREEN;
     if (C->L[ui.sel].on) lb |= 1u << B_SEQ;
     if (dirty) db |= 1u << B_SAVE;
-    lb |= 1u << (ui.page == PG_LAYER || ui.page == PG_OUT ? B_HOME : ui.page == PG_SHAPE ? B_EDIT : ui.page <= PG_PAN ? B_GLO :
+    lb |= 1u << (ui.page == PG_LAYER || ui.page == PG_OUT ? B_HOME : ui.page == PG_SHAPE || ui.page == PG_ENGINE || ui.page == PG_ENGINE2 ? B_EDIT : ui.page <= PG_PAN ? B_GLO :
                  ui.page <= PG_REVERB ? B_FX : ui.page == PG_GLOBAL || ui.page == PG_MACRO || ui.page == PG_MACRO2 ? B_ENV : B_LFO);
     plat_lights(lb | btn, lk, db, dk, 1);
 
@@ -1005,6 +1065,62 @@ static void draw_land(void)
     cv_blit(0, 24);
 }
 
+/* the ENGINE pages: the engine big over its layer's chord, the output's shape beside it; then its eight settings,
+ * ENGINE's four (its three and the first deeper one) on the left, ENGINE 2's on the right, the page's own bright */
+static int eng_page(void) { return ui.page == PG_ENGINE || ui.page == PG_ENGINE2; }
+static void draw_engine_top(void)
+{
+    const dr_layer_t *l = &C->L[cur()];
+    uint16_t ink = LAYER_INK[cur()];
+    char t[24], nn[8];
+    cv_begin(240, 90, K_BG);
+    cv_rect(4, 6, 15, 15, l->on ? ink : K_LINE);
+    t[0] = (char)('1' + cur()); t[1] = 0;
+    cv_text(8, 5, &FONT_B, t, l->on ? K_BG : K_ASH);
+    cv_text(26, 2, &FONT_L, ENG_NAME[l->engine], l->on ? ink : K_ASH);
+    t[0] = 0;
+    for (uint32_t j = 0; j < l->nv; j++) { note_name(l->note[j], nn); if (j) text_cat(t, " "); text_cat(t, nn); }
+    cv_text(26, 36, &FONT_XS, t, K_BONE);
+    cv_text(26, 48, &FONT_XS, l->on ? "IN" : "OUT (SEQ)", K_ASH);
+    {   /* the output's shape */
+        int32_t bx = 150, by = 4, bw = 86, bh = 52, py = 0;
+        cv_rect(bx, by, bw, 1, K_LINE); cv_rect(bx, by + bh - 1, bw, 1, K_LINE);
+        cv_rect(bx, by, 1, bh, K_LINE); cv_rect(bx + bw - 1, by, 1, bh, K_LINE);
+        cv_rect(bx + 1, by + bh / 2, bw - 2, 1, K_PANEL);
+        for (int32_t i = 0; i < 64; i++) {
+            int32_t y = by + bh / 2 - (int32_t)dr_scope[i] * (bh / 2 - 3) / 127;
+            if (i) { int32_t a = py < y ? py : y, b = py < y ? y : py; cv_rect(bx + 11 + i, a, 1, b - a + 1, ink); }
+            py = y;
+        }
+    }
+    cv_rect(0, 64, 240, 1, K_LINE);
+    cv_text(8, 70, &FONT_XS, ui.page == PG_ENGINE ? "ENGINE   EDIT: ENGINE 2" : "ENGINE 2   EDIT: SHAPE", K_ASH);
+    cv_blit(0, 24);
+}
+static void draw_engine_grid(void)
+{
+    const dr_layer_t *l = &C->L[cur()];
+    uint16_t ink = LAYER_INK[cur()];
+    char t[4] = "K1";
+    cv_begin(240, 72, K_BG);
+    for (uint32_t c = 0; c < 2u; c++) {
+        int act = (c == 0u) == (ui.page == PG_ENGINE);
+        int32_t x0 = (int32_t)c * 120;
+        if (act) cv_rect(x0, 0, 118, 72, K_PANEL);
+        for (uint32_t r = 0; r < 4u; r++) {
+            int32_t y = (int32_t)r * 18;
+            const char *n = c ? ENG_D[l->engine][1u + r] : r < 3u ? ENG_K[l->engine][r] : ENG_D[l->engine][0];
+            uint8_t v = c ? l->deep[1u + r] : r < 3u ? l->p[r] : l->deep[0];
+            t[1] = (char)('1' + r);
+            if (act) cv_text(x0 + 4, y + 5, &FONT_XS, t, K_ASH);
+            cv_text(x0 + 20, y + 4, &FONT_XS, n, act ? K_BONE : K_ASH);
+            cv_rect(x0 + 74, y + 7, 40, 5, K_LINE);
+            cv_rect(x0 + 74, y + 7, v * 40 / 127, 5, act ? ink : K_ASH);
+        }
+    }
+    cv_blit(0, 114);
+}
+
 static void draw_knobs(void)
 {
     char t[12];
@@ -1027,7 +1143,7 @@ static void draw_knobs(void)
         const uint8_t *r = knob_ref(ui.page, k);
         int lit = ui.turned_at[k] && now - ui.turned_at[k] < 600u;
         const char *lab = knob_label(ui.page, k);
-        uint16_t ink = ui.page == PG_MIX || ui.page == PG_PAN ? LAYER_INK[k] : ui.page <= PG_SHAPE || ui.page == PG_OUT ? LAYER_INK[cur()] : K_RUST;
+        uint16_t ink = ui.page == PG_MIX || ui.page == PG_PAN ? LAYER_INK[k] : ui.page <= PG_SHAPE || ui.page == PG_OUT || ui.page >= PG_ENGINE ? LAYER_INK[cur()] : K_RUST;
         cv_text(x + 2, 4, &FONT_XS, lab ? lab : "", lit ? K_BONE : K_ASH);
         knob_value(ui.page, k, t);
         if (text_w(&FONT_M, t) <= 57) cv_text(x + 2, 18, &FONT_M, t, lit ? K_BONE : ink);
@@ -1276,12 +1392,26 @@ void app_frame(void)
     (void)msg_was;
     if (now - last_scope >= 40u) {       /* the layers' meters and the scope: 25 a second */
         last_scope = now;
-        draw_layers();
-        draw_land();
+        if (eng_page()) { draw_engine_top(); draw_engine_grid(); }
+        else { draw_layers(); draw_land(); }
     }
 }
 
 #ifdef PLAT_HOST
+/* (test: st saved in the layout before 12, as version v: what a firmware before the ENGINE pages left) */
+static int store_save_old(uint32_t v)
+{
+    static uint8_t b[OLD_STORE];
+    st.version = v;
+    memcpy(b, &st, OLD_HEAD);
+    for (uint32_t i = 0; i < NSCENES; i++) {
+        uint8_t *o = b + OLD_HEAD + i * OLD_SCENE;
+        for (uint32_t k = 0; k < DR_LAYERS; k++) memcpy(o + k * OLD_LAYER, &st.sc[i].L[k], OLD_LAYER);
+        memcpy(o + DR_LAYERS * OLD_LAYER, (const uint8_t *)&st.sc[i] + DR_LAYERS * sizeof(dr_layer_t), OLD_SCENE - DR_LAYERS * OLD_LAYER);
+    }
+    memcpy(b + OLD_HEAD + NSCENES * OLD_SCENE, st.pk, PU_N * 4u);
+    return plat_store_save(OBJ_SCENES, b, OLD_STORE) == 0;
+}
 int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "sel")) *got = ui.sel;
@@ -1299,14 +1429,20 @@ int app_expect(const char *what, int *got)
         for (uint32_t i = 8; i < NSCENES; i++) { scene_build(&st.sc[i], &FACTORY[i - 8u], LANDMAP[i - 8u]); }
         st.sc[13].fx[0] ^= 1u;
         for (uint32_t i = 0; i < NSCENES; i++) st.sc[i].land = (uint8_t)(land_of(st.sc[i].land) * 26u + 13u);   /* (the old places) */
-        st.version = SC_VERSION_7;
-        *got = plat_store_save(OBJ_SCENES, &st, sizeof st) == 0;
+        *got = store_save_old(SC_VERSION_7);
     }
     else if (!strcmp(what, "mkv10")) {   /* (test: a store as L28 left it: GLIDE 30 everywhere, scene 2 layer 1 set to 90) */
         for (uint32_t i = 0; i < NSCENES; i++) for (uint32_t k = 0; k < DR_LAYERS; k++) st.sc[i].L[k].glide = 30;
-        st.sc[1].L[0].glide = 90; st.version = SC_VERSION_10;
-        *got = plat_store_save(OBJ_SCENES, &st, sizeof st) == 0;
+        st.sc[1].L[0].glide = 90;
+        *got = store_save_old(SC_VERSION_10);
     }
+    else if (!strcmp(what, "mkv11")) {   /* (test: a v1.6 store: scene 3 layer 2 HOWL with FEEDBK 99, scene 1 renamed) */
+        st.sc[2].L[1].engine = DR_HOWL; st.sc[2].L[1].p[0] = 99; st.sc[0].name[0] = 'Q';
+        *got = store_save_old(SC_VERSION_11);
+    }
+    else if (!strncmp(what, "deep", 4)) { int q = atoi(what + 4); *got = C->L[(q / 10) & 3].deep[q % DR_DEEP]; }
+    else if (!strncmp(what, "scdeep", 6)) { int q = atoi(what + 6); *got = st.sc[(q / 100) % NSCENES].L[(q / 10) & 3].deep[q % DR_DEEP]; }
+    else if (!strncmp(what, "scp", 3)) { int q = atoi(what + 3); *got = st.sc[(q / 10) % NSCENES].L[q % 10 & 3].p[0]; }
     else if (!strncmp(what, "glide", 5)) *got = C->L[atoi(what + 5) & 3].glide;
     else if (!strcmp(what, "mkoldnames")) {   /* (test: slots saved with the names from before L23) */
         static const char *const N[5] = {"WISHGRNT", "PSYKOSYS", "STRAND", "DIVIDE", "ANNEX"};

@@ -58,10 +58,17 @@ int main(int argc, char **argv)
         dr_defaults((dr_ctl_t *)&dr_ctl);
         dr_ctl.glob[GL_HISS] = 0;
         dr_ctl.L[0].engine = e; chord(&dr_ctl.L[0], 41, 0, 0); dr_ctl.L[0].swell = 10;
+#ifdef DR_DEEP
+        for (int k = 0; k < DR_DEEP; k++) dr_ctl.L[0].deep[k] = DR_DEEP_DEF[e][k];
+#endif
         dr_init();
         frames = 0;
         if (e == DR_SMEAR) {                 /* something to smear: a HIVE chord on layer 2 for 3 s first */
-            dr_ctl.L[1].engine = DR_HIVE; chord(&dr_ctl.L[1], 52, 57, 64); dr_ctl.L[1].on = 1; dr_ctl.L[1].swell = 10; run(3.0f);
+            dr_ctl.L[1].engine = DR_HIVE;
+#ifdef DR_DEEP
+            for (int k = 0; k < DR_DEEP; k++) dr_ctl.L[1].deep[k] = DR_DEEP_DEF[DR_HIVE][k];
+#endif
+            chord(&dr_ctl.L[1], 52, 57, 64); dr_ctl.L[1].on = 1; dr_ctl.L[1].swell = 10; run(3.0f);
             dr_ctl.L[1].on = 0; dr_ctl.capture = 0;
         }
         unsigned from = frames;

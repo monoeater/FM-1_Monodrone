@@ -1,0 +1,15 @@
+# (scene 3 (LYRA) first layer is HIVE: TONE 67)
+# a v1.6 store (11: no deeper settings) loads widened: every scene as it was, each layer's deeper five its engine's own
+wait 1000
+expect mkv11 1
+reboot
+wait 1000
+expect scname0 81
+expect sceng2 0
+expect scp21 99
+expect scdeep210 0
+expect scdeep214 0
+expect scdeep211 64
+expect scdeep1 64
+expect scdeep4 0
+expect scdeep204 67

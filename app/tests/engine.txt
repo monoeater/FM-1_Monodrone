@@ -1,0 +1,51 @@
+# EDIT: SHAPE, ENGINE, ENGINE 2, round. ENGINE's K1..K3 are the layer's three, K4 the first deeper one; ENGINE 2 the
+# other four. A new engine starts at its own defaults; the deeper settings are saved with the scene
+wait 1200
+tap EDIT
+wait 100
+expect page 1
+tap EDIT
+wait 100
+expect page 15
+tap EDIT
+wait 100
+expect page 16
+tap EDIT
+wait 100
+expect page 1
+tap EDIT
+wait 100
+tap EDIT
+wait 100
+expect page 16
+expect eng0 4
+expect deep00 0
+expect deep01 64
+turn K1 10
+wait 100
+expect deep01 74
+turn ALGO 1
+wait 300
+expect eng0 5
+expect deep01 64
+expect deep00 95
+turn ALGO -1
+wait 300
+expect eng0 4
+expect deep01 64
+turn K2 5
+wait 100
+expect deep02 69
+tap SAVE
+wait 400
+expect scdeep2 69
+turn SELECT 1
+wait 100
+expect page 16
+expect sel 1
+tap PLAY
+wait 2500
+shot engine2.png
+tap EDIT
+wait 300
+shot engine.png

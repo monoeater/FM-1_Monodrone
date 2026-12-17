@@ -12,6 +12,7 @@
 
 #define DR_LAYERS 4
 #define DR_VOICES 4
+#define DR_DEEP 5             /* each engine's deeper settings (the ENGINE pages) */
 enum { DR_HIVE, DR_SWARM, DR_ROT, DR_WIND, DR_HOWL, DR_GEIGER, DR_SMEAR, DR_HUM, DR_SCRAPE, DR_CHOIR, DR_STATIC,
        DR_CHAOS, DR_ENGINES };
 /* the punches (held with FX): bit i of dr_ctl.punch */
@@ -39,6 +40,7 @@ typedef struct {
     uint8_t drift;       /* its own slow wander: pitch and K1 */
     uint8_t pan;         /* 64 = centre */
     uint8_t push;        /* the key's pressure: louder and brighter (not saved) */
+    uint8_t deep[DR_DEEP];   /* ENGINE and ENGINE 2: the engine's five deeper settings (DR_DEEP_DEF: as it was) */
 } dr_layer_t;
 
 typedef struct {
@@ -61,6 +63,8 @@ typedef struct {
 
 extern volatile dr_ctl_t dr_ctl;
 extern const uint8_t DR_PK_DEF[PU_N][4];
+/* each engine's deeper settings where it sounds as it always has (an engine chosen starts there) */
+extern const uint8_t DR_DEEP_DEF[DR_ENGINES][DR_DEEP];
 /* a punch's fade, in and out, s, with its K4 (FADE) at b: 10 (b/127)^2, 0..10 s, the same for all */
 float dr_punch_fade(uint8_t b);
 /* the render to the UI: each layer's level and the output's, 0..255; the output's shape, 64 points, -127..127 */

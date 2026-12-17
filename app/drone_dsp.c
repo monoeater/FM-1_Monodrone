@@ -133,6 +133,7 @@ typedef struct {
     float fade;                         /* on / off, 0..1 (SWELL) */
     float level;                        /* K4 and push, glided */
     float p[3];                         /* K1..K3, glided, 0..1 */
+    float dp[DR_DEEP];                  /* the deeper settings, glided, 0..1 */
     float gl, gr;                       /* its pan */
     float meter, dc;
     wander_t wk, we;                    /* drift of K1; the engine's own slow wander (sweeps, sag, fading) */
@@ -181,24 +182,52 @@ static inline float saw(float *ph, float dt)
 
 /* Each engine fills out[n] (mono) for one voice, its frequency glided f0..f1 across the block, with K1..K3 a, b, c
  * (0..1) and ew, the layer's slow wander (-1..1). */
-typedef struct { float a, b, c, ew, nvf; } ek_t;   /* the knobs, the wander, 1 / voices */
+typedef struct { float a, b, c, ew, nvf; float d[DR_DEEP]; } ek_t;   /* the knobs, the wander, 1 / voices, the deeper five */
+/* the deeper settings (the ENGINE pages): at DR_DEEP_DEF each engine sounds as it did before they existed */
+const uint8_t DR_DEEP_DEF[DR_ENGINES][DR_DEEP] = {
+    {64, 0, 0, 0, 67},      /* HIVE: SUB, INTERVAL, FOLD, ASYM, TONE */
+    {127, 0, 64, 127, 0},   /* SWARM: VOICES, MODE, DRIVE, TRACK, SHAPE */
+    {64, 42, 64, 0, 0},     /* ROT: FINE, GLIDE, WEATHER, CARRIER, SUB */
+    {47, 64, 0, 0, 64},     /* WIND: INTERVAL, BALANCE, GUST, COLOUR, DEPTH */
+    {0, 64, 64, 0, 0},      /* HOWL: OVERTONE, DRIVE, FLUTTER, TWIN, UNSTABLE */
+    {95, 64, 32, 64, 64},   /* GEIGER: PITCH, DECAY, LOUD, BURST, POPS */
+    {127, 0, 0, 64, 64},    /* SMEAR: MEMORY, WINDOW, REVERSE, OCTAVES, SHIFT */
+    {0, 64, 64, 64, 64},    /* HUM: MAINS, HARMONIC, TONE, DECAY, RIPPLE */
+    {0, 64, 64, 64, 64},    /* SCRAPE: OBJECT, STICK, JITTER, DECAY, TILT */
+    {64, 64, 64, 64, 0},    /* CHOIR: SIZE, CLARITY, VIBRATO, VIB RATE, BASS */
+    {64, 64, 64, 64, 0},    /* STATIC: BAND, CRACKLE, KEY SPEED, SIG PITCH, CARRIER */
+    {0, 64, 64, 64, 64}};   /* CHAOS: JUMPS, HOLD, BITS, BEND, BALANCE */
+static inline float minf_(float a, float b) { return a < b ? a : b; }
+static inline float maxf_(float a, float b) { return a > b ? a : b; }
+#define DM (64.0f * (1.0f / 127.0f))                                    /* the middle: most of them sit here */
+static inline float rel(float u, float d) { return u * (1.0f / d); }   /* 1 at its default */
+static inline float ou_step(float *z, uint32_t *r)               /* a slow random wander, about -0.2..0.2 */
+{
+    *z += -*z * 0.002f + rndf(r) * 0.01f;
+    return *z;
+}
 
 /* HIVE: a Lyra-like pair, two sines detuned, each modulating the other, through a sharpening clip. a DETUNE (up to
  * 3 %), b CROSS (cross-FM), c SHARP (drive into the clip). A third sine an octave down holds the floor. */
 static void eng_hive(voice_t *v, float *out, uint32_t n, float f0, float f1, const ek_t *k)
 {
-    float d = 1.0f + k->a * k->a * 0.03f, x = k->b * k->b * 0.9f, drive = 1.0f + k->c * k->c * 14.0f;
+    static const float IV[4] = {1.0f, 1.5f, 2.0f, 4.0f};        /* INTERVAL: unison, a fifth, an octave, two */
+    float d = (1.0f + k->a * k->a * 0.03f) * IV[(uint32_t)(k->d[1] * 3.99f)], x = k->b * k->b * 0.9f;
+    float drive = 1.0f + k->c * k->c * 14.0f, sub = 0.25f * rel(k->d[0], DM), fold = k->d[2], xa = x * (1.0f - k->d[3]);
+    float rc = clampf(0.55f * fm_exp2f((k->d[4] - 67.0f / 127.0f) * 4.0f), 0.03f, 1.0f);
     float inc = f0 * ISR, dinc = (f1 - f0) * ISR / (float)n, norm = 0.55f / sat(drive * 0.8f);
     float ya = v->z[0], yb = v->z[1];
     for (uint32_t i = 0; i < n; i++, inc += dinc) {
         v->ph[0] = wrap1(v->ph[0] + inc);
         v->ph[1] = wrap1(v->ph[1] + inc * d);
         v->ph[2] = wrap1(v->ph[2] + inc * 0.5f);
-        float na = psin(wrap1(v->ph[0] + x * yb));
+        float na = psin(wrap1(v->ph[0] + xa * yb));            /* (ASYM: the first left alone) */
         float nb = psin(wrap1(v->ph[1] + x * ya));
         ya = na; yb = nb;
-        float y = sat(drive * (0.4f * (ya + yb) + 0.25f * psin(v->ph[2]))) * norm;
-        v->z[2] += (y - v->z[2]) * 0.55f;                        /* (the edges a little rounder: ~6 kHz) */
+        float pre = drive * (0.4f * (ya + yb) + sub * psin(v->ph[2]));
+        float y = sat(pre) * norm;
+        if (fold > 0.0f) y += (fm_sinf(pre * 1.2f) * 0.55f - y) * fold;   /* FOLD: into a wavefolder */
+        v->z[2] += (y - v->z[2]) * rc;                           /* (the edges a little rounder: ~6 kHz; TONE) */
         out[i] = v->z[2];
     }
     v->z[0] = ya; v->z[1] = yb;
@@ -209,16 +238,29 @@ static void eng_hive(voice_t *v, float *out, uint32_t n, float f0, float f1, con
 static const float SPREAD[5] = {-1.0f, -0.45f, 0.0f, 0.5f, 1.0f};
 static void eng_swarm(voice_t *v, float *out, uint32_t n, float f0, float f1, const ek_t *k)
 {
-    float sp = k->a * k->a * 0.04f, ratio[5], inc = f0 * ISR, dinc = (f1 - f0) * ISR / (float)n;
+    static const uint8_t ORD[5] = {2, 1, 3, 0, 4};               /* VOICES: the middle saw first, then outward */
+    float sp = k->a * k->a * 0.04f, ratio[5], w[5], inc = f0 * ISR, dinc = (f1 - f0) * ISR / (float)n;
+    float cnt = 1.0f + k->d[0] * 4.0f, sw = 0.0f, mode = k->d[1] * 2.0f, sh = k->d[4];
+    float base = k->d[3] >= 0.999f ? f1 : 110.0f * fm_exp2f(k->d[3] * fm_log2f(f1 * (1.0f / 110.0f)));   /* TRACK */
     svfc_t fc;
-    svf_coef(&fc, f1 * fm_exp2f(k->b * 6.5f) + 30.0f, 2.0f - 1.85f * k->c);
-    float drive = 1.0f + k->c * k->c * 10.0f, dmk = 0.6f / sat(0.3f * drive);
-    for (uint32_t j = 0; j < 5; j++) ratio[j] = 1.0f + SPREAD[j] * sp;
+    svf_coef(&fc, base * fm_exp2f(k->b * 6.5f) + 30.0f, 2.0f - 1.85f * k->c);
+    float drive = 1.0f + k->c * k->c * 10.0f * rel(k->d[2], DM), dmk = 0.6f / sat(0.3f * drive);
+    for (uint32_t j = 0; j < 5; j++) { ratio[j] = 1.0f + SPREAD[j] * sp; w[ORD[j]] = clampf(cnt - (float)j, 0.0f, 1.0f); sw += w[ORD[j]]; }
+    float g = 0.22f * fm_sqrtf(5.0f / sw);
     for (uint32_t i = 0; i < n; i++, inc += dinc) {
         float s = 0.0f, lo, bp, hp;
-        for (uint32_t j = 0; j < 5; j++) s += saw(&v->ph[j], inc * ratio[j]);
-        svf_run(&v->f[0], &fc, s * 0.22f, &lo, &bp, &hp);
-        out[i] = sat(lo * drive) * dmk * 0.65f;
+        for (uint32_t j = 0; j < 5; j++) {
+            float di = inc * ratio[j], y = saw(&v->ph[j], di);
+            if (sh > 0.0f) {                                     /* SHAPE: less the saw half a turn on, a square */
+                float t2 = v->ph[j] + 0.5f;
+                if (t2 >= 1.0f) t2 -= 1.0f;
+                y -= sh * (2.0f * t2 - 1.0f - blep(t2, di));
+            }
+            s += y * w[j];
+        }
+        svf_run(&v->f[0], &fc, s * g, &lo, &bp, &hp);
+        float f = (mode < 1.0f ? lo + (bp - lo) * mode : bp + (hp - bp) * (mode - 1.0f)) * (1.0f + mode * 0.8f);   /* MODE */
+        out[i] = sat(f * drive) * dmk * 0.65f;
     }
 }
 
@@ -226,17 +268,24 @@ static void eng_swarm(voice_t *v, float *out, uint32_t n, float f0, float f1, co
  * b INDEX, c FEEDBACK (toward noise) */
 static void eng_rot(voice_t *v, float *out, uint32_t n, float f0, float f1, const ek_t *k)
 {
-    float target = ROT_RATIO[(uint32_t)(k->a * 15.99f)];
+    float target = ROT_RATIO[(uint32_t)(k->a * 15.99f)] * fm_exp2f((k->d[0] - DM) * 0.12f);   /* FINE */
     if (v->z[2] <= 0.0f) v->z[2] = target;
-    v->z[2] += (target - v->z[2]) * 0.05f;                       /* the ratio glides (a few blocks) */
-    float ratio = v->z[2], idx = k->b * k->b * 2.2f * (1.0f + 0.25f * k->ew), fb = k->c * k->c * 1.3f;
+    v->z[2] += (target - v->z[2]) * clampf(0.05f * fm_exp2f((42.0f / 127.0f - k->d[1]) * 10.0f), 0.0005f, 1.0f);   /* GLIDE */
+    float ratio = v->z[2], idx = k->b * k->b * 2.2f * (1.0f + 0.25f * rel(k->d[2], DM) * k->ew), fb = k->c * k->c * 1.3f;
     float inc = f0 * ISR, dinc = (f1 - f0) * ISR / (float)n, ym = v->z[0], yp = v->z[1];
+    float cs = k->d[3], cf = (1.0f + cs * 3.0f) * 1.5708f, sb = k->d[4];
     for (uint32_t i = 0; i < n; i++, inc += dinc) {
         v->ph[0] = wrap1(v->ph[0] + inc);
         v->ph[1] = wrap1(v->ph[1] + inc * ratio);
         float m = psin(wrap1(v->ph[1] + fb * 0.5f * (ym + yp)));
         yp = ym; ym = m;
-        out[i] = psin(wrap1(v->ph[0] + idx * m)) * 0.6f;
+        float c = psin(wrap1(v->ph[0] + idx * m));
+        if (cs > 0.0f) c += (fm_sinf(c * cf) - c) * cs;          /* CARRIER: folded */
+        if (sb > 0.0f) {                                         /* SUB: a sine an octave under */
+            v->ph[2] = wrap1(v->ph[2] + inc * 0.5f);
+            c = c * (1.0f - 0.4f * sb) + psin(v->ph[2]) * sb * 0.6f;
+        }
+        out[i] = c * 0.6f;
     }
     v->z[0] = ym; v->z[1] = yp;
 }
@@ -249,15 +298,19 @@ static void eng_wind(voice_t *v, float *out, uint32_t n, float f0, float f1, con
     float q = 0.6f * fm_exp2f(k->a * 6.0f), kq = 1.0f / q;
     svfc_t c1, c2;
     svf_coef(&c1, f1, kq);
-    svf_coef(&c2, f1 * 1.5f * fm_exp2f(k->ew * k->b * 2.5f), kq);
+    svf_coef(&c2, f1 * fm_exp2f(k->d[0] * 1.585f) * fm_exp2f(k->ew * k->b * 2.5f), kq);   /* INTERVAL: 1..3x */
     float g = 2.6f * fm_sqrtf(q) * kq, rum = k->c * k->c * 1.6f;
+    float g1 = minf_(1.0f, (1.0f - k->d[1]) / (1.0f - DM)), g2 = 0.7f * minf_(2.0f, rel(k->d[1], DM));   /* BALANCE */
+    float gu = k->d[2], col = k->d[3], dk = fm_exp2f((DM - k->d[4]) * 4.0f), b1 = 0.012f * dk, b2 = 0.02f * dk;
+    float gust = gu > 0.0f ? 1.0f - gu * 0.85f * clampf(0.5f + ou_step(&v->z[3], &v->r) * 3.0f, 0.0f, 1.0f) : 1.0f;   /* GUST */
     for (uint32_t i = 0; i < n; i++) {
         float x = rndf(&v->r), lo, bp, hp, bp2;
+        if (col > 0.0f) { v->z[4] += (x - v->z[4]) * 0.15f; x += (v->z[4] * 2.2f - x) * col; }   /* COLOUR: pinker */
         svf_run(&v->f[0], &c1, x, &lo, &bp, &hp);
         svf_run(&v->f[1], &c2, x, &lo, &bp2, &hp);
-        v->z[0] += (x - v->z[0]) * 0.012f;                       /* brown-ish (noise: never denormal) */
-        v->z[1] += (v->z[0] - v->z[1]) * 0.02f;
-        out[i] = (bp + 0.7f * bp2) * g + v->z[1] * rum * 3.0f;
+        v->z[0] += (x - v->z[0]) * b1;                           /* brown-ish (noise: never denormal); DEPTH */
+        v->z[1] += (v->z[0] - v->z[1]) * b2;
+        out[i] = ((g1 * bp + g2 * bp2) * g + v->z[1] * rum * 3.0f) * gust;
     }
 }
 
@@ -266,9 +319,11 @@ static void eng_wind(voice_t *v, float *out, uint32_t n, float f0, float f1, con
 static void eng_howl(voice_t *v, int16_t *buf, float *out, uint32_t n, float f0, float f1, const ek_t *k)
 {
     (void)f0;
-    float d = clampf(SR / f1, 4.0f, (float)(HOWL_N - 4u));
-    d *= 1.0f + 0.004f * k->c * k->ew;                           /* the loop flutters */
+    float d = SR / f1 / (float)(1u + (uint32_t)(k->d[0] * 4.99f));     /* OVERTONE: the loop on a harmonic */
+    d = clampf(d * (1.0f + 0.004f * k->c * k->ew * rel(k->d[2], DM)), 4.0f, (float)(HOWL_N - 12u));   /* it flutters */
     float fb = 0.75f + k->a * 0.42f, damp = 0.08f + k->b * k->b * 0.9f, exc = 0.004f + k->c * k->c * 0.35f;
+    float drv = 1.2f * fm_exp2f((k->d[1] - DM) * 3.0f), tw = k->d[3] * 0.5f, d2 = d * 1.007f;
+    if (k->d[4] > 0.0f) fb *= 1.0f + k->d[4] * 0.5f * ou_step(&v->z[3], &v->r);   /* UNSTABLE */
     float z = v->z[0], dc = v->z[1];
     uint32_t w = v->hw;
     for (uint32_t i = 0; i < n; i++) {
@@ -277,9 +332,15 @@ static void eng_howl(voice_t *v, int16_t *buf, float *out, uint32_t n, float f0,
         float fr = rp - (float)i0;
         float y0 = (float)buf[i0 & (HOWL_N - 1u)], y1 = (float)buf[(i0 + 1u) & (HOWL_N - 1u)];
         float y = (y0 + (y1 - y0) * fr) * (1.0f / 32767.0f);
+        if (tw > 0.0f) {                                         /* TWIN: a second tap a little longer, beating */
+            float rq = (float)w - d2 + (float)HOWL_N;
+            uint32_t j0 = (uint32_t)rq;
+            float fq = rq - (float)j0, q0 = (float)buf[j0 & (HOWL_N - 1u)], q1 = (float)buf[(j0 + 1u) & (HOWL_N - 1u)];
+            y += ((q0 + (q1 - q0) * fq) * (1.0f / 32767.0f) - y) * tw;
+        }
         z += (y - z) * damp;
         dc += (z - dc) * 0.002f;                                 /* the loop's DC out */
-        float s = sat(fb * (z - dc) * 1.2f + rndf(&v->r) * exc);
+        float s = sat(fb * (z - dc) * drv + rndf(&v->r) * exc);
         buf[w & (HOWL_N - 1u)] = (int16_t)(s * 32767.0f);
         w++;
         out[i] = (z - dc) * 0.7f;
@@ -294,17 +355,19 @@ static void eng_geiger(voice_t *v, float *out, uint32_t n, float f0, float f1, c
     (void)f0;
     float rate = 0.3f * fm_exp2f(k->a * 12.5f) * k->nvf, p = rate * ISR;
     svfc_t fc;
-    svf_coef(&fc, f1 * 2.0f, 1.0f / (2.0f + k->b * k->b * 60.0f));
+    svf_coef(&fc, f1 * 2.0f * fm_exp2f((k->d[0] - 95.0f / 127.0f) * 4.0f),          /* PITCH */
+             1.0f / ((2.0f + k->b * k->b * 60.0f) * fm_exp2f((k->d[1] - DM) * 3.0f)));   /* DECAY */
     float ring = k->b * k->b, raw = 1.0f - ring, c = k->c;
+    float loud = 0.05f * rel(k->d[2], 32.0f / 127.0f), blen = fm_exp2f((k->d[3] - DM) * 3.0f), pops = rel(k->d[4], DM);
     for (uint32_t i = 0; i < n; i++) {
         float imp = 0.0f, lo, bp, hp;
         float pb = v->burst ? 0.04f : 0.0f;
         if (rndu(&v->r) < p + pb) {
             float amp = 0.25f + 0.75f * rndu(&v->r);
-            if (rndu(&v->r) < 0.05f) amp *= 2.0f;                /* now and then a loud one */
+            if (rndu(&v->r) < loud) amp *= 2.0f;                 /* now and then a loud one (LOUD) */
             imp = rnd32(&v->r) & 1u ? amp : -amp;
             if (v->burst) v->burst--;
-            else if (rndu(&v->r) < c) v->burst = 2u + (rnd32(&v->r) & 31u) * (uint32_t)(1.0f + c * 3.0f);
+            else if (rndu(&v->r) < c) v->burst = (uint32_t)((2.0f + (float)(rnd32(&v->r) & 31u) * (float)(uint32_t)(1.0f + c * 3.0f)) * blen);
             dr_events++;
         }
         svf_run(&v->f[0], &fc, imp, &lo, &bp, &hp);
@@ -312,7 +375,7 @@ static void eng_geiger(voice_t *v, float *out, uint32_t n, float f0, float f1, c
         v->z[0] = imp;
         v->z[1] += (imp * 6.0f - v->z[1]) * 0.03f;               /* fire's pops: the impulses low-passed */
         v->z[2] += (v->z[1] - v->z[2]) * 0.05f;
-        out[i] = click * raw * 0.7f + bp * ring * 4.0f + v->z[2] * c * 0.9f;
+        out[i] = click * raw * 0.7f + bp * ring * 4.0f + v->z[2] * c * 0.9f * pops;
     }
 }
 
@@ -323,17 +386,20 @@ static void eng_hum(voice_t *v, float *out, uint32_t n, float f0, float f1, cons
     float sag = 1.0f + k->c * 0.012f * k->ew;
     float inc = f0 * ISR * sag, dinc = (f1 - f0) * ISR * sag / (float)n;
     float a = k->a, drive = 1.0f + a * a * 16.0f, dn = 1.0f / sat(drive * 0.7f), rp = k->b * k->b * 18.0f * ISR;
+    float rip = (k->d[0] < 0.5f ? 100.0f : 120.0f) * ISR, hm = 0.25f * rel(k->d[1], DM);   /* MAINS; HARMONIC */
+    float tc = clampf(0.5f * fm_exp2f((k->d[2] - DM) * 2.5f), 0.02f, 1.0f), dec = 1.0f - 0.0007f * fm_exp2f((DM - k->d[3]) * 6.0f);
+    float rd = minf_(0.9f, 0.4f * rel(k->d[4], DM));              /* TONE; DECAY; RIPPLE */
     for (uint32_t i = 0; i < n; i++, inc += dinc) {
         v->ph[0] = wrap1(v->ph[0] + inc);
-        v->ph[1] = wrap1(v->ph[1] + 100.0f * ISR);               /* the ripple: 100 Hz, whatever the note */
+        v->ph[1] = wrap1(v->ph[1] + rip);                        /* the ripple: 100 (or 120) Hz, whatever the note */
         float s = psin(v->ph[0]), r = (fm_fabsf(s) - 0.6366f) * 2.2f;
-        float y = s * (1.0f - a) + r * a + psin(wrap1(v->ph[0] * 3.0f)) * a * 0.25f;
+        float y = s * (1.0f - a) + r * a + psin(wrap1(v->ph[0] * 3.0f)) * a * hm;
         y = sat(y * drive * 0.7f) * dn;
-        y *= 1.0f - k->c * 0.4f * (0.5f + 0.5f * psin(v->ph[1]));
+        y *= 1.0f - k->c * rd * (0.5f + 0.5f * psin(v->ph[1]));
         if (rndu(&v->r) < rp) v->z[0] = 0.4f + 0.6f * rndu(&v->r);   /* a rattle starts */
-        v->z[0] *= 0.9993f;
+        v->z[0] *= dec;
         float nz = rndf(&v->r);
-        v->z[1] += (nz - v->z[1]) * 0.5f;
+        v->z[1] += (nz - v->z[1]) * tc;
         float rat = (nz - v->z[1]) * v->z[0] * (s > 0.0f ? 1.0f : 0.3f);   /* bright noise, gated by the wave */
         out[i] = (y * 0.5f + rat * 1.4f * k->b) * 0.8f;
     }
@@ -341,23 +407,29 @@ static void eng_hum(voice_t *v, float *out, uint32_t n, float f0, float f1, cons
 
 /* SCRAPE: metal scraped and bowed: four inharmonic resonances (a plate's) driven by friction noise and stick-slip
  * at the pitch. a PRESSURE (bow and noise in), b METAL (how far apart, how long they ring), c GRIND (bursts) */
-static const float PLATE[4] = {1.0f, 2.32f, 4.25f, 6.63f}, PLATE_G[4] = {1.0f, 0.75f, 0.55f, 0.4f};
+static const float PLATE[4][4] = {{1.0f, 2.32f, 4.25f, 6.63f},   /* OBJECT: a plate, a bar, a bell, a pipe */
+                                   {1.0f, 2.76f, 5.40f, 8.93f}, {1.0f, 1.19f, 1.51f, 2.0f}, {1.0f, 2.0f, 3.0f, 4.0f}};
+static const float PLATE_L[4] = {0.0f, -0.415f, -0.862f, -1.322f};   /* the partials' levels, log2: 1 .75 .55 .4 */
 static void eng_scrape(voice_t *v, float *out, uint32_t n, float f0, float f1, const ek_t *k)
 {
     (void)f0;
     svfc_t c[4];
-    float q = 15.0f + k->b * k->b * 160.0f, kq = 1.0f / q, spread = 0.55f + k->b * 0.9f;
-    for (uint32_t j = 0; j < 4; j++) svf_coef(&c[j], f1 * (1.0f + (PLATE[j] - 1.0f) * spread), kq);
+    float q = 15.0f + k->b * k->b * 160.0f, kq = 1.0f / q, spread = 0.55f + k->b * 0.9f, pg[4];
+    const float *pl = PLATE[(uint32_t)(k->d[0] * 3.99f)];
+    float tilt = fm_exp2f((DM - k->d[4]) * 3.0f);                    /* TILT */
+    for (uint32_t j = 0; j < 4; j++) { svf_coef(&c[j], f1 * (1.0f + (pl[j] - 1.0f) * spread), kq); pg[j] = fm_exp2f(PLATE_L[j] * tilt); }
     float inc = f1 * ISR, gp = (1.5f + k->c * k->c * 70.0f) * ISR, gain = 2.4f / fm_sqrtf(q);
+    float st = minf_(2.0f, rel(k->d[1], DM)), ns = 2.0f - st, jt = 0.03f * k->c * rel(k->d[2], DM);
+    float dec = 1.0f - 0.0015f * fm_exp2f((DM - k->d[3]) * 6.0f);
     for (uint32_t i = 0; i < n; i++) {
         float imp = 0.0f;
-        v->ph[0] += inc * (1.0f + 0.03f * k->c * rndf(&v->r));    /* stick-slip: a catch each period, unsteady */
-        if (v->ph[0] >= 1.0f) { v->ph[0] -= 1.0f; imp = 0.4f + 0.6f * k->a; }
+        v->ph[0] += inc * (1.0f + jt * rndf(&v->r));               /* stick-slip: a catch each period, unsteady */
+        if (v->ph[0] >= 1.0f) { v->ph[0] -= 1.0f; imp = (0.4f + 0.6f * k->a) * st; }
         if (rndu(&v->r) < gp) v->z[0] = 0.3f + 0.7f * rndu(&v->r);   /* a grinding burst */
-        v->z[0] *= 0.9985f;
-        float e = rndf(&v->r) * (k->a * 0.5f + v->z[0] * k->c * 1.2f) + imp;
+        v->z[0] *= dec;
+        float e = rndf(&v->r) * (k->a * 0.5f * ns + v->z[0] * k->c * 1.2f) + imp;
         float y = 0.0f, lo, bp, hp;
-        for (uint32_t j = 0; j < 4; j++) { svf_run(&v->f[j], &c[j], e, &lo, &bp, &hp); y += bp * PLATE_G[j]; }
+        for (uint32_t j = 0; j < 4; j++) { svf_run(&v->f[j], &c[j], e, &lo, &bp, &hp); y += bp * pg[j]; }
         out[i] = sat(y * gain * 3.0f) * 0.6f;
     }
 }
@@ -372,15 +444,18 @@ static void eng_choir(voice_t *v, float *out, uint32_t n, float f0, float f1, co
     uint32_t vi = (uint32_t)pos;
     svfc_t c[3];
     static const float FQ[3] = {9.0f, 11.0f, 13.0f}, FG[3] = {1.0f, 0.55f, 0.3f};
+    float sz = fm_exp2f((k->d[0] - DM) * 1.2f), cl = fm_exp2f((k->d[1] - DM) * 2.0f);   /* SIZE; CLARITY */
     for (uint32_t j = 0; j < 3; j++) {
         fq[j] = VOWEL[vi][j] + (VOWEL[vi + 1][j] - VOWEL[vi][j]) * fr;
-        svf_coef(&c[j], fq[j] * (1.0f + 0.03f * k->ew), 1.0f / FQ[j]);
+        svf_coef(&c[j], fq[j] * (1.0f + 0.03f * k->ew) * sz, 1.0f / (FQ[j] * cl));
     }
     float d = k->c * 0.014f + 0.002f, inc = f0 * ISR, dinc = (f1 - f0) * ISR / (float)n, br = k->b;
+    float vd = 0.004f * rel(k->d[2], DM), vr = 5.1f * fm_exp2f((k->d[3] - DM) * 3.0f) * ISR, bs = k->d[4];
     for (uint32_t i = 0; i < n; i++, inc += dinc) {
-        v->ph[5] = wrap1(v->ph[5] + 5.1f * ISR);                 /* vibrato, a little unsteady */
-        float vib = 1.0f + 0.004f * psin(v->ph[5]) * (0.5f + k->c);
+        v->ph[5] = wrap1(v->ph[5] + vr);                         /* vibrato, a little unsteady (VIBRATO, VIB RATE) */
+        float vib = 1.0f + vd * psin(v->ph[5]) * (0.5f + k->c);
         float s = saw(&v->ph[0], inc * vib) + saw(&v->ph[1], inc * vib * (1.0f + d)) + saw(&v->ph[2], inc * (1.0f - d));
+        if (bs > 0.0f) s += saw(&v->ph[3], inc * vib * 0.5f) * bs;   /* BASS: a voice an octave under */
         float x = s * 0.33f * (1.0f - br * 0.6f) + rndf(&v->r) * br * 0.9f;
         float y = 0.0f, lo, bp, hp;
         for (uint32_t j = 0; j < 3; j++) { svf_run(&v->f[j], &c[j], x, &lo, &bp, &hp); y += bp * c[j].k * FG[j]; }
@@ -394,23 +469,24 @@ static void eng_static(voice_t *v, float *out, uint32_t n, float f0, float f1, c
 {
     (void)f0;
     svfc_t cs;
-    svf_coef(&cs, 1600.0f + 900.0f * k->ew, 0.9f);
-    float wf = f1 * 2.0f * fm_exp2f(k->a * k->ew * 1.5f), winc = wf * ISR, sinc = f1 * 4.0f * ISR;
+    svf_coef(&cs, (1600.0f + 900.0f * k->ew) * fm_exp2f((k->d[0] - DM) * 3.0f), 0.9f);   /* BAND */
+    float wf = f1 * 2.0f * fm_exp2f(k->a * k->ew * 1.5f), winc = wf * ISR, sinc = f1 * 4.0f * fm_exp2f((k->d[3] - DM) * 4.0f) * ISR;
+    float crp = 25.0f * fm_exp2f((k->d[1] - DM) * 5.0f) * ISR, key = 0.07f * fm_exp2f((DM - k->d[2]) * 2.0f), car = k->d[4];
     float fade = 1.0f - k->c * 0.95f * (0.5f + 0.5f * k->ew);    /* the station's level, fading */
     for (uint32_t i = 0; i < n; i++) {
         float nz = rndf(&v->r), lo, bp, hp, crk = 0.0f;
         svf_run(&v->f[0], &cs, nz, &lo, &bp, &hp);
-        if (rndu(&v->r) < 25.0f * ISR) { crk = rndf(&v->r) * 0.9f; dr_events++; }
+        if (rndu(&v->r) < crp) { crk = rndf(&v->r) * 0.9f; dr_events++; }   /* CRACKLE */
         v->ph[0] = wrap1(v->ph[0] + winc);
         v->ph[1] = wrap1(v->ph[1] + sinc);
         if (!v->cnt) {                                           /* the key: dits and dahs, gaps between letters */
             uint32_t r = rnd32(&v->r);
             v->z[5] = v->z[5] > 0.5f ? 0.0f : 1.0f;
-            v->cnt = (uint32_t)(SR * 0.07f) * (v->z[5] > 0.5f ? ((r & 3u) ? 1u : 3u) : ((r & 7u) ? 1u : 3u + (r & 4u)));
+            v->cnt = (uint32_t)(SR * key) * (v->z[5] > 0.5f ? ((r & 3u) ? 1u : 3u) : ((r & 7u) ? 1u : 3u + (r & 4u)));
         }
         v->cnt--;
         v->z[6] += (v->z[5] - v->z[6]) * 0.01f;
-        float sig = psin(v->ph[1]) * v->z[6] * k->b;
+        float sig = psin(v->ph[1]) * (v->z[6] + (1.0f - v->z[6]) * car) * k->b;   /* CARRIER: keyed .. steady */
         float st = bp * 0.9f * (1.0f - k->b * 0.4f) + crk;
         float wh = psin(v->ph[0]) * k->a * 0.25f;
         out[i] = sat(((st + wh) * (0.4f + 0.6f * (1.0f - fade)) + sig * fade * 0.8f) * 2.0f) * 0.6f;
@@ -421,13 +497,19 @@ static void eng_static(voice_t *v, float *out, uint32_t n, float f0, float f1, c
  * fractures to another rate. a CHAOS (r 3.57 .. 4), b BREAK (how often it fractures), c GRIT (stepped and crushed) */
 static void eng_chaos(voice_t *v, float *out, uint32_t n, float f0, float f1, const ek_t *k)
 {
-    static const float JUMP[5] = {0.5f, 0.75f, 1.5f, 2.0f, 0.25f};
+    static const float JUMP[4][5] = {{0.5f, 0.75f, 1.5f, 2.0f, 0.25f},   /* JUMPS: mixed, octaves, fifths, wild */
+                                     {0.5f, 2.0f, 0.25f, 4.0f, 0.5f}, {0.6667f, 1.5f, 0.75f, 1.3333f, 2.0f},
+                                     {0.31f, 1.7f, 2.9f, 0.43f, 0.77f}};
+    const float *jt = JUMP[(uint32_t)(k->d[0] * 3.99f)];
     float r = 3.57f + 0.43f * k->a, inc = f0 * ISR, dinc = (f1 - f0) * ISR / (float)n;
-    float pj = k->b * k->b * 3.0f * ISR, c = k->c, q = 48.0f - c * 40.0f;
+    float pj = k->b * k->b * 3.0f * ISR, c = k->c, q = maxf_(2.0f, (48.0f - c * 40.0f) * fm_exp2f((DM - k->d[2]) * 3.0f));
+    float hold = fm_exp2f((k->d[1] - DM) * 4.0f), bend = k->a * 0.6f * rel(k->d[3], DM);
+    float bm = minf_(2.0f, rel(k->d[4], DM)), bsn = 2.0f - bm;
+    int crush = c > 0.05f || k->d[2] > DM + 0.04f;
     if (v->z[2] <= 0.0f) v->z[2] = 1.0f;
     for (uint32_t i = 0; i < n; i++, inc += dinc) {
         if (v->cnt) { if (--v->cnt == 0) v->z[2] = 1.0f; }
-        else if (rndu(&v->r) < pj) { v->z[2] = JUMP[rnd32(&v->r) % 5u]; v->cnt = 2000u + (rnd32(&v->r) % 14000u); }
+        else if (rndu(&v->r) < pj) { v->z[2] = jt[rnd32(&v->r) % 5u]; { uint32_t h = (uint32_t)((float)(2000u + (rnd32(&v->r) % 14000u)) * hold); v->cnt = h ? h : 1u; } }
         v->ph[0] += inc * v->z[2];
         if (v->ph[0] >= 1.0f) {                                  /* the map steps */
             v->ph[0] -= 1.0f;
@@ -440,9 +522,9 @@ static void eng_chaos(voice_t *v, float *out, uint32_t n, float f0, float f1, co
         float m = v->z[0] + (v->z[1] - v->z[0]) * v->ph[0];      /* between its steps, or held (GRIT) */
         m += (v->z[1] - m) * c;
         v->ph[1] = wrap1(v->ph[1] + inc * v->z[2]);
-        float s = psin(wrap1(v->ph[1] + k->a * 0.6f * (m - 0.5f)));
-        float y = (m * 2.0f - 1.0f) * (0.25f + 0.45f * k->a) + s * (1.0f - k->a * 0.5f);
-        if (c > 0.05f) y = fm_floorf(y * q + 0.5f) / q;
+        float s = psin(wrap1(v->ph[1] + bend * (m - 0.5f)));
+        float y = (m * 2.0f - 1.0f) * (0.25f + 0.45f * k->a) * bm + s * (1.0f - k->a * 0.5f) * bsn;
+        if (crush) y = fm_floorf(y * q + 0.5f) / q;
         out[i] = sat(y) * 0.5f;
     }
 }
@@ -461,7 +543,8 @@ static void eng_smear(layer_t *l, float *out, uint32_t n, const float *fv, uint3
 {
     float len_s = 0.03f * fm_exp2f(k->a * 5.0f), dens = 1.0f * fm_exp2f(k->c * 5.3f);
     float overlap = dens * len_s, norm = 3.5f / fm_sqrtf(overlap < 1.0f ? 1.0f : overlap);
-    float have = (float)grain_have;
+    float have = minf_((float)grain_have, (0.2f + k->d[0] * 1.3f) * 22050.0f);   /* MEMORY */
+    float hard = k->d[1], rev = k->d[2], octs = rel(k->d[3], DM), shift = fm_exp2f((k->d[4] - DM) * 2.0f);
     uint32_t j;
     for (uint32_t i = 0; i < n; i++) out[i] = 0.0f;
     if (grain_have < 2205u || !nfv) return;                      /* nothing recorded yet */
@@ -473,12 +556,13 @@ static void eng_smear(layer_t *l, float *out, uint32_t n, const float *fv, uint3
         grain_t *g = &l->g[j];
         float jit = k->b * k->b;
         float st = rndf(&l->r) * jit * 0.4f;                     /* up to +-0.4 semitone... */
-        if (jit > 0.4f && rndu(&l->r) < jit * 0.3f) st += rnd32(&l->r) & 1u ? 12.0f : -12.0f;   /* ...or an octave */
-        g->inc = fv[rnd32(&l->r) % nfv] * (1.0f / 261.6256f) * 0.5f * fm_exp2f(st * (1.0f / 12.0f));
+        if (jit > 0.4f && rndu(&l->r) < jit * 0.3f * octs) st += rnd32(&l->r) & 1u ? 12.0f : -12.0f;   /* ...or an octave */
+        g->inc = fv[rnd32(&l->r) % nfv] * (1.0f / 261.6256f) * 0.5f * fm_exp2f(st * (1.0f / 12.0f)) * shift;
         g->len = len_s * SR;
         float span = g->len * g->inc;                            /* buffer samples it will cross */
         float back = span + 600.0f + rndu(&l->r) * jit * (have - span - 1200.0f > 0.0f ? have - span - 1200.0f : 0.0f);
         g->pos = (float)grain_w - back + (float)GRAIN_N * 4.0f;
+        if (rev > 0.0f && rndu(&l->r) < rev) { g->pos += span; g->inc = -g->inc; }   /* REVERSE: from its end, back */
         g->age = 0.0f;
         g->amp = 0.7f + 0.3f * rndu(&l->r);
     }
@@ -487,8 +571,9 @@ static void eng_smear(layer_t *l, float *out, uint32_t n, const float *fv, uint3
         if (g->age >= g->len) continue;
         float il = 1.0f / g->len;
         for (uint32_t i = 0; i < n && g->age < g->len; i++) {
-            float u = g->age * il, w = 4.0f * u * (1.0f - u);
-            out[i] += grain_read(g->pos) * w * w * g->amp * norm;
+            float u = g->age * il, w = 4.0f * u * (1.0f - u), win = w * w;
+            if (hard > 0.0f) win += (minf_(1.0f, w * 3.0f) - win) * hard;   /* WINDOW: harder edges */
+            out[i] += grain_read(g->pos) * win * g->amp * norm;
             g->pos += g->inc;
             if (g->pos >= (float)GRAIN_N * 8.0f) g->pos -= (float)GRAIN_N * 4.0f;   /* (kept positive, below 2^19) */
             g->age += 1.0f;
@@ -678,6 +763,7 @@ void dr_defaults(dr_ctl_t *c)
         l->nv = 1;
         for (k = 0; k < 4; k++) l->p[k] = p[i][k];
         l->tune = 64; l->glide = 0; l->swell = 70; l->drift = 30; l->pan = pan[i]; l->push = 0;
+        for (k = 0; k < DR_DEEP; k++) l->deep[k] = DR_DEEP_DEF[eng[i]][k];
     }
     for (k = 0; k < FX_N; k++) c->fx[k] = fx[k];
     for (k = 0; k < MOD_N; k++) c->mod[k] = mod[k];
@@ -697,6 +783,7 @@ void dr_init(void)
         L[i].r = 0x51ED27u * (i + 1u);
         layer_reset(&L[i], i);
         L[i].eng = L[i].pend = dr_ctl.L[i].engine;
+        for (uint32_t k = 0; k < DR_DEEP; k++) L[i].dp[k] = u7(dr_ctl.L[i].deep[k]);
         L[i].sw = 1.0f;
         for (uint32_t k = 0; k < 3; k++) L[i].p[k] = u7(dr_ctl.L[i].p[k]);
         for (uint32_t v = 0; v < DR_VOICES; v++) {
@@ -774,7 +861,10 @@ static void layers_run(uint32_t first)
         /* the engine switch: 25 ms out, the new one in */
         if (l->pend != l->eng) {
             l->sw -= bt * 40.0f;
-            if (l->sw <= 0.0f) { l->sw = 0.0f; l->eng = l->pend; layer_reset(l, li); }
+            if (l->sw <= 0.0f) {
+                l->sw = 0.0f; l->eng = l->pend; layer_reset(l, li);
+                for (uint32_t k = 0; k < DR_DEEP; k++) l->dp[k] = u7(c->deep[k]);   /* (the new engine's own, at once) */
+            }
         } else if (l->sw < 1.0f) {
             l->sw += bt * 40.0f;
             if (l->sw > 1.0f) l->sw = 1.0f;
@@ -801,13 +891,15 @@ static void layers_run(uint32_t first)
             if (k == 0) t = clampf(t + dk * dr * 0.15f + wv[li] * wtone * 0.25f + push * 0.2f + xk, 0.0f, 1.0f);
             l->p[k] += (t - l->p[k]) * (j_kslow > 0.0f ? j_kslow : clampf(bt * 12.0f, 0.0f, 1.0f));
         }
+        for (uint32_t k = 0; k < DR_DEEP; k++)
+            l->dp[k] += (u7(c->deep[k]) - l->dp[k]) * (j_kslow > 0.0f ? j_kslow : clampf(bt * 12.0f, 0.0f, 1.0f));
         float lev = u7(c->p[3]);
         lev = lev * lev * (1.0f + push * 0.8f);
         l->level += (lev - l->level) * (j_kslow > 0.0f ? j_kslow : clampf(bt * 20.0f, 0.0f, 1.0f));
         float pan = ((float)c->pan - 64.0f) * (1.0f / 64.0f);
         l->gl = fm_cosf((pan + 1.0f) * 0.25f * FM_PI);
         l->gr = fm_sinf((pan + 1.0f) * 0.25f * FM_PI);
-        ek_t ek = {l->p[0], l->p[1], l->p[2], ew, 1.0f / (float)nv};
+        ek_t ek = {l->p[0], l->p[1], l->p[2], ew, 1.0f / (float)nv, {l->dp[0], l->dp[1], l->dp[2], l->dp[3], l->dp[4]}};
         /* the voices: each its own pitch (the chord's note, its drift, DETUNE's place, UNREST), in and out of the
          * chord over 40 ms; summed as their count's square root */
         float gt = 0.003f + u7(c->glide) * u7(c->glide) * 8.0f, gk = clampf(bt / gt * 2.0f, 0.0f, 1.0f);
