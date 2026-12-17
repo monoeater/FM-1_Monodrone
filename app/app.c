@@ -71,7 +71,8 @@ static int store_widen(int got)
     uint8_t *b = (uint8_t *)&st;
     int had_pk = got == (int)OLD_STORE;
     if (!had_pk && got != (int)(OLD_HEAD + NSCENES * OLD_SCENE)) return -1;
-    if (had_pk) memmove(b + offsetof(store_t, pk), b + OLD_HEAD + NSCENES * OLD_SCENE, PU_N * 4u);
+    if (had_pk)                          /* (no memmove here: back to front, the new place after the old) */
+        for (int32_t j = PU_N * 4 - 1; j >= 0; j--) b[offsetof(store_t, pk) + (uint32_t)j] = b[OLD_HEAD + NSCENES * OLD_SCENE + (uint32_t)j];
     for (int32_t i = NSCENES - 1; i >= 0; i--) {         /* from the last: each lands at or after where it was */
         uint8_t tmp[sizeof(scene_t)];
         const uint8_t *o = b + OLD_HEAD + (uint32_t)i * OLD_SCENE;
