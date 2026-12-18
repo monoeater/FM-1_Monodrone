@@ -54,11 +54,11 @@ wait 600
 expect page 16
 turn K1 5
 wait 100
-expect deep04 69
+expect deep04 5
 tap SAVE
 wait 400
 expect page 0
-expect scdeep4 69
+expect scdeep4 5
 tap EDIT
 wait 100
 tap EDIT
@@ -81,7 +81,7 @@ shot engine.png
 tap EDIT
 wait 300
 shot engine2.png
-# a choice turns one step a click: SCRAPE's OBJECT (layer 4), PLATE > BAR > BELL > PIPE
+# a choice turns one step a click, however fast: SCRAPE's OBJECT (layer 4), PLATE > BAR > BELL, five on to SPRING, back to WIRE
 tap EDIT
 wait 600
 turn SELECT 2
@@ -92,13 +92,13 @@ expect eng3 8
 expect deep30 0
 turn K1 1
 wait 100
-expect deep30 42
+expect deep30 14
 turn K1 1
 wait 100
-expect deep30 85
+expect deep30 28
 turn K1 5
 wait 100
-expect deep30 127
+expect deep30 99
 turn K1 -1
 wait 100
 expect deep30 85

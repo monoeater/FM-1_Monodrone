@@ -343,16 +343,16 @@ static const char *const ENG_K[DR_ENGINES][3] = {
 static const char *const ENG_D[DR_ENGINES][DR_DEEP] = {
     {"INTERVAL", "SUB", "FOLD", "TONE", "ASYM", "SELF", "WOBBLE", "SUB OCT"},
     {"VOICES", "SHAPE", "MODE", "SWEEP", "TRACK", "SUB", "NOISE", "FILTER"},
-    {"FINE", "CARRIER", "SUB", "STACK", "MOD FOLD", "GLIDE", "WEATHER", "DRIVE"},
+    {"FINE", "CARRIER", "SUB", "STACK", "MOD FOLD", "RATIO SPD", "DRIFT", "DRIVE"},
     {"INTERVAL", "BALANCE", "GUST", "WHISTLE", "GUST SPD", "COLOUR", "DEPTH", "BAND 3"},
-    {"OVERTONE", "DRIVE", "TWIN", "SUB", "TWIN GAP", "UNSTABLE", "LOW CUT", "CLIP"},
-    {"PITCH", "DECAY", "TONE", "ORDER", "LOUD", "BURST", "POPS", "DOUBLE"},
-    {"SHIFT", "POSITION", "REVERSE", "WINDOW", "MEMORY", "OCTAVES", "FIFTHS", "FLICKER"},
-    {"MAINS", "HARMONIC", "EVEN", "LINE", "RIPPLE", "TONE", "DECAY", "ARC"},
+    {"OVERTONE", "DRIVE", "UNSTABLE", "SUB", "TWIN", "TWIN GAP", "LOW CUT", "CLIP"},
+    {"PITCH", "DECAY", "TONE", "ORDER", "LOUD", "BURST", "POPS", "ECHO"},
+    {"SHIFT", "POSITION", "REVERSE", "WINDOW", "MEMORY", "JUMPS", "SOURCE", "FLICKER"},
+    {"MAINS", "HARMONIC", "EVEN", "LINE", "RIPPLE", "TONE", "STUTTER", "ARC"},
     {"OBJECT", "SIZE", "BOW", "STICK", "TILT", "DECAY", "JITTER", "CRUNCH"},
     {"SIZE", "CLARITY", "BASS", "GROWL", "VOICES", "VIBRATO", "VIB RATE", "WANDER"},
     {"BAND", "WIDTH", "CRACKLE", "SQUELCH", "BEEP", "KEY SPD", "CARRIER", "BABBLE"},
-    {"MAP", "CLOCK", "BEND", "BALANCE", "JUMPS", "HOLD", "SUB", "FOLD"}};
+    {"MAP", "CLOCK", "BEND", "BALANCE", "JUMPS", "HOLD", "LOOP", "FOLD"}};
 static const char *const PAGE_K[NPG][4] = {
     {0, 0, 0, "LEVEL"}, {"TUNE", "GLIDE", "SWELL", "DRIFT"}, {"LVL 1", "LVL 2", "LVL 3", "LVL 4"},
     {"PAN 1", "PAN 2", "PAN 3", "PAN 4"}, {"DRIVE", "CRUSH", "RATE", "MIX"}, {"CUTOFF", "RESO", "MODE", "SWEEP"},
@@ -489,8 +489,10 @@ static void knob_value(uint32_t page, uint32_t k, char *t)
     if (!r) return;
     if (page == PG_ENGINE || page == PG_ENGINE2) {   /* the deeper settings that are steps: their names */
         uint32_t e = C->L[cur()].engine, d = (page == PG_ENGINE2 ? 4u : 0u) + k;
-        static const char *const IVN[4] = {"UNISON", "5TH", "OCTAVE", "2 OCT"}, *const OBJ[4] = {"PLATE", "BAR", "BELL", "PIPE"},
-                                 *const JMP[4] = {"MIXED", "OCTAVES", "FIFTHS", "WILD"}, *const MAP[3] = {"LOGISTIC", "TENT", "SINE"},
+        static const char *const IVN[9] = {"UNISON", "MIN 3RD", "MAJ 3RD", "4TH", "TRITONE", "5TH", "MIN 7TH", "OCTAVE", "2 OCT"},
+                                 *const OBJ[10] = {"PLATE", "BAR", "BELL", "PIPE", "GONG", "DRUM", "BOWL", "WIRE", "SPRING", "GLASS"},
+                                 *const JMP[4] = {"MIXED", "OCTAVES", "FIFTHS", "WILD"}, *const MAP[4] = {"LOGISTIC", "TENT", "HENON", "CIRCLE"},
+                                 *const SJ[4] = {"OFF", "FIFTHS", "OCTAVES", "OCT+5TH"},
                                  *const FLT[4] = {"NORMAL", "DUAL", "LADDER", "COMB"};
         const char *nm = 0;
         uint32_t n = knob_steps(page, k);
@@ -502,6 +504,13 @@ static void knob_value(uint32_t page, uint32_t k, char *t)
         else if (e == DR_SCRAPE && d == 0u) nm = OBJ[i];
         else if (e == DR_CHAOS && d == 0u) nm = MAP[i];
         else if (e == DR_CHAOS && d == 4u) nm = JMP[i];
+        else if (e == DR_SMEAR && d == 5u) nm = SJ[i];
+        else if (e == DR_SMEAR && d == 6u) {             /* SOURCE: ALL, or one of the other three layers */
+            static char src[4] = "L1";
+            uint32_t want = (uint32_t)i - 1u + ((uint32_t)i - 1u >= cur() ? 1u : 0u);
+            src[1] = (char)('1' + want);
+            nm = i ? src : "ALL";
+        }
         if (nm) { text_cat(t, nm); return; }
         if (e == DR_HOWL && d == 0u) { text_cat(t, "X"); int_text(1 + i, t + 1); return; }
         if ((e == DR_SWARM && d == 0u) || (e == DR_CHOIR && d == 4u)) { int_text(1 + i, t); return; }
@@ -556,12 +565,14 @@ static uint32_t knob_steps(uint32_t page, uint32_t k)
 {
     uint32_t e = C->L[cur()].engine, d = page == PG_ENGINE ? k : page == PG_ENGINE2 ? 4u + k : 99u;
     if (page == PG_LAYER && k == 0u && e == DR_ROT) return 16u;
-    if (d == 0u && (e == DR_HIVE || e == DR_SCRAPE)) return 4u;
+    if (d == 0u && e == DR_HIVE) return 9u;
+    if (d == 0u && e == DR_SCRAPE) return 10u;
     if (d == 0u && (e == DR_HOWL || e == DR_SWARM)) return 5u;
     if (d == 0u && e == DR_HUM) return 2u;
-    if (d == 0u && e == DR_CHAOS) return 3u;
+    if (d == 0u && e == DR_CHAOS) return 4u;
     if (d == 4u && e == DR_CHAOS) return 4u;
     if (d == 4u && e == DR_CHOIR) return 3u;
+    if ((d == 5u || d == 6u) && e == DR_SMEAR) return 4u;
     if (d == 7u && e == DR_HIVE) return 2u;
     if (d == 7u && e == DR_SWARM) return 4u;
     return 0u;
