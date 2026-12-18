@@ -189,7 +189,7 @@ typedef struct { float a, b, c, ew, nvf; float d[DR_DEEP]; float scap; } ek_t;  
 /* the deeper settings (the ENGINE pages): at DR_DEEP_DEF each engine sounds as it did before they existed */
 const uint8_t DR_DEEP_DEF[DR_ENGINES][DR_DEEP] = {
     {0, 64, 0, 67, 0, 0, 0, 0},        /* HIVE: INTERVAL, SUB, FOLD, TONE | ASYM, SELF, WOBBLE, SUB OCT */
-    {127, 0, 0, 0, 127, 0, 0, 0},      /* SWARM: VOICES, SHAPE, MODE, SWEEP | TRACK, SUB, NOISE, SLOPE */
+    {127, 0, 0, 0, 127, 0, 0, 0},      /* SWARM: VOICES, SHAPE, MODE, SWEEP | TRACK, SUB, NOISE, FILTER */
     {64, 0, 0, 0, 0, 42, 64, 0},       /* ROT: FINE, CARRIER, SUB, STACK | MOD FOLD, GLIDE, WEATHER, DRIVE */
     {47, 64, 0, 0, 64, 0, 64, 0},      /* WIND: INTERVAL, BALANCE, GUST, WHISTLE | GUST SPD, COLOUR, DEPTH, BAND 3 */
     {0, 64, 0, 0, 64, 0, 0, 0},        /* HOWL: OVERTONE, DRIVE, TWIN, SUB | TWIN GAP, UNSTABLE, LOW CUT, CLIP */
@@ -241,9 +241,9 @@ static void eng_hive(voice_t *v, float *out, uint32_t n, float f0, float f1, con
 /* SWARM: five saws spread apart into a resonant low-pass. a SPREAD (up to 70 cents), b BRIGHT (the cutoff, 1..90x
  * the pitch), c GRIT (resonance and drive) */
 static const float SPREAD[5] = {-1.0f, -0.45f, 0.0f, 0.5f, 1.0f};
-static void eng_swarm(voice_t *v, float *out, uint32_t n, float f0, float f1, const ek_t *k)
+static void eng_swarm(voice_t *v, int16_t *buf, float *out, uint32_t n, float f0, float f1, const ek_t *k)
 {
-    /* ENGINE: VOICES, SHAPE, MODE, SWEEP; ENGINE 2: TRACK, SUB, NOISE, SLOPE */
+    /* ENGINE: VOICES, SHAPE, MODE, SWEEP; ENGINE 2: TRACK, SUB, NOISE, FILTER */
     static const uint8_t ORD[5] = {2, 1, 3, 0, 4};               /* VOICES: the middle saw first, then outward */
     float sp = k->a * k->a * 0.04f, ratio[5], w[5], inc = f0 * ISR, dinc = (f1 - f0) * ISR / (float)n;
     float cnt = minf_(1.0f + k->d[0] * 4.0f, k->scap), sw = 0.0f, sh = k->d[1], mode = k->d[2] * 2.0f;   /* (the guard's cap) */
@@ -252,7 +252,16 @@ static void eng_swarm(voice_t *v, float *out, uint32_t n, float f0, float f1, co
     svfc_t fc;
     svf_coef(&fc, cut, 2.0f - 1.85f * k->c);
     float drive = 1.0f + k->c * k->c * 10.0f, dmk = 0.6f / sat(0.3f * drive), sb = k->d[5], nz = k->d[6] * 0.8f;
-    int two = k->d[7] >= 0.5f;                                   /* SLOPE: 12 or 24 dB */
+    uint32_t ft = (uint32_t)(k->d[7] * 3.99f);                    /* FILTER: NORMAL, DUAL, LADDER, COMB */
+    svfc_t f2c = {0};
+    float lres = 0.0f, cd = 0.0f, cfb = 0.0f;
+    uint32_t cw = v->hw;
+    if (ft == 1u) svf_coef(&f2c, cut * 1.5f, 2.0f - 1.85f * k->c);       /* DUAL: a second peak a fifth up */
+    else if (ft == 2u) { svf_coef(&f2c, cut, 1.4f); lres = k->c * 3.2f; }   /* LADDER: two gentle stages, fed back */
+    else if (ft == 3u) {                                         /* COMB: a short loop, tuned to the note */
+        cd = clampf(SR / f1, 8.0f, (float)(HOWL_N - 4u));
+        cfb = 0.55f + k->c * 0.4f;
+    }
     for (uint32_t j = 0; j < 5; j++) { ratio[j] = 1.0f + SPREAD[j] * sp; w[ORD[j]] = clampf(cnt - (float)j, 0.0f, 1.0f); sw += w[ORD[j]]; }
     float g = 0.22f * fm_sqrtf(5.0f / sw), ph[5], rt[5], wt[5], sh1 = 1.0f - sh;
     uint32_t na = 0, ix[5];
@@ -278,16 +287,36 @@ static void eng_swarm(voice_t *v, float *out, uint32_t n, float f0, float f1, co
             }
         if (sb > 0.0f) s += saw(&v->ph[5], inc * 0.5f) * sb * 1.5f;   /* SUB: a saw an octave under */
         if (nz > 0.0f) s += rndf(&v->r) * nz;                    /* NOISE into the filter */
-        svf_run(&v->f[0], &fc, s * g, &lo, &bp, &hp);
-        float f = (mode < 1.0f ? lo + (bp - lo) * mode : bp + (hp - bp) * (mode - 1.0f)) * (1.0f + mode * 0.8f);   /* MODE */
-        if (two) {                                               /* the same again: steeper */
+        float x = s * g, f;
+        if (ft == 2u) {                                          /* LADDER: saturating, its output fed back */
             float l2, b2, h2;
-            svf_run(&v->f[1], &fc, f, &l2, &b2, &h2);
-            f = mode < 1.0f ? l2 + (b2 - l2) * mode : b2 + (h2 - b2) * (mode - 1.0f);
+            x = sat(x * 1.4f - lres * v->z[0]);
+            svf_run(&v->f[0], &f2c, x, &lo, &bp, &hp);
+            svf_run(&v->f[1], &f2c, lo, &l2, &b2, &h2);
+            v->z[0] = sat(l2);
+            f = (mode < 1.0f ? l2 + (b2 - l2) * mode : b2 + (h2 - b2) * (mode - 1.0f)) * (1.0f + lres * 0.35f) * 1.6f;
+        } else {
+            svf_run(&v->f[0], &fc, x, &lo, &bp, &hp);
+            f = (mode < 1.0f ? lo + (bp - lo) * mode : bp + (hp - bp) * (mode - 1.0f)) * (1.0f + mode * 0.8f);   /* MODE */
+            if (ft == 1u) {
+                float l2, b2, h2;
+                svf_run(&v->f[1], &f2c, x, &l2, &b2, &h2);
+                f = (f + (mode < 1.0f ? l2 + (b2 - l2) * mode : b2 + (h2 - b2) * (mode - 1.0f)) * (1.0f + mode * 0.8f)) * 0.7f;
+            } else if (ft == 3u) {
+                float rp = (float)cw - cd + (float)HOWL_N;
+                uint32_t i0 = (uint32_t)rp;
+                float fr = rp - (float)i0, y0 = (float)buf[i0 & (HOWL_N - 1u)], y1 = (float)buf[(i0 + 1u) & (HOWL_N - 1u)];
+                float d = (y0 + (y1 - y0) * fr) * (1.0f / 32767.0f);
+                f = sat(f + d * cfb);
+                buf[cw & (HOWL_N - 1u)] = (int16_t)(f * 32000.0f);
+                cw++;
+                f *= 0.8f;
+            }
         }
         out[i] = sat(f * drive) * dmk * 0.65f;
     }
     for (uint32_t j = 0; j < na; j++) v->ph[ix[j]] = ph[j];
+    v->hw = cw & (HOWL_N - 1u);
 }
 
 /* ROT: two-operator FM, the modulator feeding back on itself. a RATIO (16 steps, most of them inharmonic),
@@ -329,7 +358,7 @@ static void eng_wind(voice_t *v, float *out, uint32_t n, float f0, float f1, con
     /* ENGINE: INTERVAL, BALANCE, GUST, WHISTLE; ENGINE 2: GUST SPD, COLOUR, DEPTH, BAND 3 */
     (void)f0;
     float q = 0.6f * fm_exp2f(k->a * 6.0f), kq = 1.0f / q;
-    svfc_t c1, c2, c3;
+    svfc_t c1, c2, c3 = {0};
     float f2 = f1 * fm_exp2f(k->d[0] * 1.585f) * fm_exp2f(k->ew * k->b * 2.5f);   /* INTERVAL: 1..3x, swept */
     svf_coef(&c1, f1, kq);
     svf_coef(&c2, f2, kq);
@@ -1123,7 +1152,7 @@ static void layers_run(uint32_t first)
             if (l->eng == DR_SMEAR) continue;                    /* (SMEAR: one engine for the layer, below) */
             switch (l->eng) {
             case DR_HIVE: eng_hive(v, vo, n, f0, f1, &ek); break;
-            case DR_SWARM: eng_swarm(v, vo, n, f0, f1, &ek); break;
+            case DR_SWARM: eng_swarm(v, howl_buf[li][k], vo, n, f0, f1, &ek); break;
             case DR_ROT: eng_rot(v, vo, n, f0, f1, &ek); break;
             case DR_WIND: eng_wind(v, vo, n, f0, f1, &ek); break;
             case DR_HOWL: eng_howl(v, howl_buf[li][k], vo, n, f0, f1, &ek); break;

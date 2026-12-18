@@ -342,7 +342,7 @@ static const char *const ENG_K[DR_ENGINES][3] = {
 /* each engine's eight deeper settings (drone_dsp.c DR_DEEP_DEF): the engine edit's first page, then its second */
 static const char *const ENG_D[DR_ENGINES][DR_DEEP] = {
     {"INTERVAL", "SUB", "FOLD", "TONE", "ASYM", "SELF", "WOBBLE", "SUB OCT"},
-    {"VOICES", "SHAPE", "MODE", "SWEEP", "TRACK", "SUB", "NOISE", "SLOPE"},
+    {"VOICES", "SHAPE", "MODE", "SWEEP", "TRACK", "SUB", "NOISE", "FILTER"},
     {"FINE", "CARRIER", "SUB", "STACK", "MOD FOLD", "GLIDE", "WEATHER", "DRIVE"},
     {"INTERVAL", "BALANCE", "GUST", "WHISTLE", "GUST SPD", "COLOUR", "DEPTH", "BAND 3"},
     {"OVERTONE", "DRIVE", "TWIN", "SUB", "TWIN GAP", "UNSTABLE", "LOW CUT", "CLIP"},
@@ -490,13 +490,14 @@ static void knob_value(uint32_t page, uint32_t k, char *t)
     if (page == PG_ENGINE || page == PG_ENGINE2) {   /* the deeper settings that are steps: their names */
         uint32_t e = C->L[cur()].engine, d = (page == PG_ENGINE2 ? 4u : 0u) + k;
         static const char *const IVN[4] = {"UNISON", "5TH", "OCTAVE", "2 OCT"}, *const OBJ[4] = {"PLATE", "BAR", "BELL", "PIPE"},
-                                 *const JMP[4] = {"MIXED", "OCTAVES", "FIFTHS", "WILD"}, *const MAP[3] = {"LOGISTIC", "TENT", "SINE"};
+                                 *const JMP[4] = {"MIXED", "OCTAVES", "FIFTHS", "WILD"}, *const MAP[3] = {"LOGISTIC", "TENT", "SINE"},
+                                 *const FLT[4] = {"NORMAL", "DUAL", "LADDER", "COMB"};
         const char *nm = 0;
         uint32_t n = knob_steps(page, k);
         int32_t i = n ? (v * (int32_t)(n - 1) + 63) / 127 : 0;
         if (e == DR_HIVE && d == 0u) nm = IVN[i];
         else if (e == DR_HIVE && d == 7u) nm = i ? "-2 OCT" : "-1 OCT";
-        else if (e == DR_SWARM && d == 7u) nm = i ? "24 DB" : "12 DB";
+        else if (e == DR_SWARM && d == 7u) nm = FLT[i];
         else if (e == DR_HUM && d == 0u) nm = i ? "60 HZ" : "50 HZ";
         else if (e == DR_SCRAPE && d == 0u) nm = OBJ[i];
         else if (e == DR_CHAOS && d == 0u) nm = MAP[i];
@@ -561,7 +562,8 @@ static uint32_t knob_steps(uint32_t page, uint32_t k)
     if (d == 0u && e == DR_CHAOS) return 3u;
     if (d == 4u && e == DR_CHAOS) return 4u;
     if (d == 4u && e == DR_CHOIR) return 3u;
-    if (d == 7u && (e == DR_HIVE || e == DR_SWARM)) return 2u;
+    if (d == 7u && e == DR_HIVE) return 2u;
+    if (d == 7u && e == DR_SWARM) return 4u;
     return 0u;
 }
 
