@@ -102,3 +102,17 @@ expect deep30 99
 turn K1 -1
 wait 100
 expect deep30 85
+# the effects' filter MODE: one click a mode, LOW > LO-BD > BAND > BD-HI > HIGH
+tap HOME
+wait 100
+tap FX
+wait 100
+tap FX
+wait 100
+expect page 5
+turn K3 1
+wait 100
+expect fx6 32
+turn K3 3
+wait 100
+expect fx6 127

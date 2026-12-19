@@ -1,0 +1,31 @@
+# SAVE held while switching on: RESET SCENES? SAVE: every scene as installed; another button keeps them
+wait 1200
+expect scp00 72
+turn K1 20
+wait 100
+tap SAVE
+wait 600
+expect scp00 92
+press SAVE
+reboot
+wait 300
+expect resetask 1
+release SAVE
+wait 300
+expect scp00 92
+tap HOME
+wait 300
+expect resetask 0
+expect scp00 92
+press SAVE
+reboot
+wait 300
+release SAVE
+wait 300
+tap SAVE
+wait 300
+expect resetask 0
+expect scp00 72
+reboot
+wait 600
+expect scp00 72

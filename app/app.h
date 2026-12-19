@@ -36,5 +36,7 @@ void app_overload(void);
 
 #ifdef PLAT_HOST
 #define APP_HOST_EXPECT
+#define APP_HOST_REBOOT
+void app_host_reboot(void);
 int app_expect(const char *what, int *got);
 #endif

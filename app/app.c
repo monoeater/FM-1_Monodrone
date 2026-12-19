@@ -386,7 +386,7 @@ static struct {
     uint16_t ptwist;                     /* punches whose knobs were turned while held: no 2 s latch */                   /* HOME held turned SELECT: its release is not LAYER */                      /* the effects page FX mode shows */
     uint16_t punch_latch, punch_skip;     /* latched; held but let go of (a tap that unlatched) */
     uint32_t punch_tap[PU_N];
-    uint32_t save_t, sel_used, save_used, edit_t;
+    uint32_t save_t, sel_used, save_used, edit_t, reset_ask;
     uint8_t rn, rn_pos;                  /* renaming the scene (SAVE pressed twice): the cursor */
     char rn_buf[9];
     uint8_t redraw, scope_due;
@@ -493,6 +493,7 @@ static void knob_value(uint32_t page, uint32_t k, char *t)
                                  *const OBJ[10] = {"PLATE", "BAR", "BELL", "PIPE", "GONG", "DRUM", "BOWL", "WIRE", "SPRING", "GLASS"},
                                  *const JMP[4] = {"MIXED", "OCTAVES", "FIFTHS", "WILD"}, *const MAP[4] = {"LOGISTIC", "TENT", "HENON", "CIRCLE"},
                                  *const SJ[4] = {"OFF", "FIFTHS", "OCTAVES", "OCT+5TH"},
+                                 *const FMODE[5] = {"LOW", "LO-BD", "BAND", "BD-HI", "HIGH"},
                                  *const FLT[4] = {"NORMAL", "DUAL", "LADDER", "COMB"};
         const char *nm = 0;
         uint32_t n = knob_steps(page, k);
@@ -505,6 +506,7 @@ static void knob_value(uint32_t page, uint32_t k, char *t)
         else if (e == DR_CHAOS && d == 0u) nm = MAP[i];
         else if (e == DR_CHAOS && d == 4u) nm = JMP[i];
         else if (e == DR_SMEAR && d == 5u) nm = SJ[i];
+        else if (e == DR_SWARM && d == 2u) nm = FMODE[i];
         else if (e == DR_SMEAR && d == 6u) {             /* SOURCE: ALL, or one of the other three layers */
             static char src[4] = "L1";
             uint32_t want = (uint32_t)i - 1u + ((uint32_t)i - 1u >= cur() ? 1u : 0u);
@@ -565,6 +567,8 @@ static uint32_t knob_steps(uint32_t page, uint32_t k)
 {
     uint32_t e = C->L[cur()].engine, d = page == PG_ENGINE ? k : page == PG_ENGINE2 ? 4u + k : 99u;
     if (page == PG_LAYER && k == 0u && e == DR_ROT) return 16u;
+    if (page == PG_FILTER && k == 2u) return 5u;                 /* the effects' filter MODE: LOW .. HIGH */
+    if (d == 2u && e == DR_SWARM) return 5u;                     /* SWARM's MODE, the same five */
     if (d == 0u && e == DR_HIVE) return 9u;
     if (d == 0u && e == DR_SCRAPE) return 10u;
     if (d == 0u && (e == DR_HOWL || e == DR_SWARM)) return 5u;
@@ -599,6 +603,21 @@ static void engine_set(uint32_t li, uint32_t e)
     char t[8] = "LAYER ";
     t[6] = (char)('1' + li); t[7] = 0;
     app_say(t, ENG_NAME[e]);
+}
+static void scene_recall(uint32_t i);
+/* every scene, its name and the punches back as installed; scene 1 (SAVE held at switch-on, then SAVE) */
+static void factory_reset(void)
+{
+    uint32_t i;
+    st.magic = SC_MAGIC; st.version = SC_VERSION; st.cur = 0; st.octave_p3 = 1; st.morph = 50;
+    for (i = 0; i < NSCENES; i++) scene_default(&st.sc[i], i);
+    for (i = 0; i < PU_N; i++) for (uint32_t k = 0; k < 4u; k++) st.pk[i][k] = C->pk[i][k] = DR_PK_DEF[i][k];
+    (void)plat_store_save(OBJ_SCENES, &st, sizeof st);
+    octave = (int8_t)((int)st.octave_p3 - 3);
+    scene_recall(0);
+    dirty = 0;
+    page_set(PG_LAYER);
+    app_say("SCENES", "AS INSTALLED");
 }
 static void scene_recall(uint32_t i)
 {
@@ -757,6 +776,7 @@ static int32_t accel(int32_t e)          /* a fast turn goes further */
 }
 
 static uint8_t glo_prev;                 /* the page before GLO went down (FX + GLO puts it back) */
+static int boot_first = 1;              /* (the first look at the buttons after switching on) */
 static void input(void)
 {
     static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS;
@@ -773,6 +793,22 @@ static void input(void)
 
     /* SAVE and SEL held: a white key is a scene slot */
     int save_held = (btn >> B_SAVE) & 1u, sel_held = (btn >> B_SEL) & 1u;
+    /* SAVE held while switching on: RESET SCENES? SAVE: every scene back as installed; anything else keeps them */
+    {
+        static uint32_t said;
+        if (boot_first) {
+            boot_first = 0;
+            if ((btn >> B_SAVE) & 1u) { ui.reset_ask = 1; ui.save_used = 1; bdown &= ~(1u << B_SAVE); said = now - 2000u; }
+        }
+        if (ui.reset_ask) {
+            if (bdown || kdown) {
+                ui.reset_ask = 0;
+                if ((bdown >> B_SAVE) & 1u) factory_reset(); else app_say("SCENES", "KEPT");
+                ui.save_used = 1; ui.save_t = 0;
+                bdown = 0; kdown = 0;
+            } else if (now - said >= 1000u) { app_say("RESET SCENES?", "SAVE: YES"); said = now; }
+        }
+    }
     /* SAVE pressed twice (within 0.4 s): rename the scene. K1 the cursor, K2 the letter; SAVE keeps it (and saves),
      * any other button lets it go */
     if (ui.rn && (bdown & ~(1u << B_SAVE))) { ui.rn = 0; app_say("NAME", "AS IT WAS"); }
@@ -1393,7 +1429,7 @@ static void intro_end(void)
     intro_on = 0;
     lcd_fill(0, 0, 240, 240, K_BG);
     ui.redraw = 1;
-    if (!any_on()) app_say("MONODRONE", "PLAY TO START");
+    if (!any_on() && !ui.reset_ask) app_say("MONODRONE", "PLAY TO START");
 }
 
 void app_frame(void)
@@ -1457,6 +1493,7 @@ void app_frame(void)
 }
 
 #ifdef PLAT_HOST
+void app_host_reboot(void) { boot_first = 1; ui.reset_ask = 0; }
 /* (test: st saved in the layout before 12, as version v: what a firmware before the ENGINE pages left) */
 static int store_save_old(uint32_t v)
 {
@@ -1477,6 +1514,7 @@ int app_expect(const char *what, int *got)
     if (!strcmp(what, "sel")) *got = ui.sel;
     else if (!strcmp(what, "page")) *got = ui.page;
     else if (!strcmp(what, "fxmode")) *got = ui.fxmode;
+    else if (!strncmp(what, "fx", 2) && what[2] >= '0' && what[2] <= '9') *got = C->fx[atoi(what + 2) % FX_N];
     else if (!strcmp(what, "latched")) *got = ui.punch_latch;
     else if (!strncmp(what, "sysota", 6)) { int q = atoi(what + 6); app_ota_show(q >= 90 ? 9u : (uint32_t)q, q == 91 ? 1 : -1); *got = 1; }   /* (test: the update's screens) */
     else if (!strcmp(what, "sysuboot")) { app_uboot_show("UPDATE MODE (REC)"); *got = 1; }
@@ -1500,6 +1538,7 @@ int app_expect(const char *what, int *got)
         st.sc[2].L[1].engine = DR_HOWL; st.sc[2].L[1].p[0] = 99; st.sc[0].name[0] = 'Q';
         *got = store_save_old(SC_VERSION_11);
     }
+    else if (!strcmp(what, "resetask")) *got = (int)ui.reset_ask;
     else if (!strcmp(what, "mkv12")) {   /* (test: a store from v2's first test builds: five deeper settings, scene 2 renamed) */
         st.sc[1].name[0] = 'Q'; st.sc[1].L[0].deep[0] = 99;
         *got = store_save_old(SC_VERSION_12);
