@@ -812,10 +812,8 @@ static void input(void)
     /* SAVE pressed twice (within 0.4 s): rename the scene. K1 the cursor, K2 the letter; SAVE keeps it (and saves),
      * any other button lets it go */
     if (ui.rn && (bdown & ~(1u << B_SAVE))) { ui.rn = 0; app_say("NAME", "AS IT WAS"); }
-    /* the engine edit: any other button leaves it, for LAYER, and then does what it does (HOME: LAYER, let go); SEQ
-     * and PLAY do what they do and leave it be */
-    if ((ui.page == PG_ENGINE || ui.page == PG_ENGINE2) &&
-        (bdown & ~((1u << B_EDIT) | (1u << B_HOME) | (1u << B_SEQ) | (1u << B_PLAY)))) page_set(PG_LAYER);
+    /* (the engine edit is left only by a button that opens another page: HOME, GLO, ENV, LFO, FX. SEL, OCT, SAVE,
+     * SEQ, PLAY, ARP, REC and the knobs do what they do and leave it be) */
     if ((bdown >> B_SAVE) & 1u) {
         if (ui.rn) { rename_keep(); ui.save_used = 1; ui.save_t = 0; }
         else if (now - ui.save_t < 400u) {
@@ -932,12 +930,9 @@ static void input(void)
         if (ui.fxmode) { ui.fxmode = 0; app_say("KEYS", "NOTES"); page_set(PG_LAYER); }   /* in FX mode, out of it to LAYER */
         else page_set(ui.page == PG_LAYER ? PG_SHAPE : ui.page == PG_SHAPE ? PG_OUT : PG_LAYER);
     }
-    if ((bdown >> B_EDIT) & 1u) {        /* EDIT: SHAPE; twice quickly, the engine edit; there, its other four */
-        if (ui.page == PG_ENGINE || ui.page == PG_ENGINE2) page_set(ui.page == PG_ENGINE ? PG_ENGINE2 : PG_ENGINE);
-        else if (ui.page == PG_SHAPE && now - ui.edit_t < 400u) page_set(PG_ENGINE);
-        else page_set(PG_SHAPE);
-        ui.edit_t = now;
-    }
+    if ((bdown >> B_EDIT) & 1u)          /* EDIT: the engine edit, its first four; there, its other four, and back
+                                          * (SHAPE is HOME's second page) */
+        page_set(ui.page == PG_ENGINE ? PG_ENGINE2 : PG_ENGINE);
     /* ENV: pressed elsewhere, MACRO; let go on MACRO or MACRO 2 with nothing done, the next (MACRO, MACRO 2, GLOBAL).
      * Held, a macro knob snaps: clockwise full, anticlockwise off. Held + GLO: every macro off (as MONOEATER.HARSH) */
     if ((bdown >> B_ENV) & 1u) {
@@ -1066,7 +1061,7 @@ static void input(void)
     if (any_on()) lb |= LED_PLAY_GREEN;
     if (C->L[ui.sel].on) lb |= 1u << B_SEQ;
     if (dirty) db |= 1u << B_SAVE;
-    lb |= 1u << (ui.page == PG_LAYER || ui.page == PG_OUT ? B_HOME : ui.page == PG_SHAPE || ui.page == PG_ENGINE || ui.page == PG_ENGINE2 ? B_EDIT : ui.page <= PG_PAN ? B_GLO :
+    lb |= 1u << (ui.page == PG_LAYER || ui.page == PG_SHAPE || ui.page == PG_OUT ? B_HOME : ui.page == PG_ENGINE || ui.page == PG_ENGINE2 ? B_EDIT : ui.page <= PG_PAN ? B_GLO :
                  ui.page <= PG_REVERB ? B_FX : ui.page == PG_GLOBAL || ui.page == PG_MACRO || ui.page == PG_MACRO2 ? B_ENV : B_LFO);
     plat_lights(lb | btn, lk, db, dk, 1);
 

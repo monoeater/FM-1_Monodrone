@@ -1,7 +1,9 @@
 wait 1200
 tap PLAY
 wait 2000
-tap EDIT
+tap HOME
+wait 200
+tap HOME
 wait 1500
 shot p_shape.png
 tap GLO

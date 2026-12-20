@@ -1,16 +1,8 @@
-# EDIT: SHAPE. EDIT twice quickly: the engine edit, its first four (deeper settings 1-4); there EDIT turns to the other
-# four and back; any other button leaves it (for LAYER). A new engine starts at its own defaults; saved with the scene
+# EDIT: the engine edit, its first four (deeper settings 1-4); there EDIT turns to the other four and back
+# (SHAPE is HOME's second page); only a button that opens another page leaves it (SEL, OCT, SAVE, SEQ, PLAY, ARP, REC don't). A new engine starts at its own defaults; saved with the scene
 wait 1200
 tap EDIT
 wait 600
-expect page 1
-tap EDIT
-wait 600
-expect page 1
-tap EDIT
-wait 100
-tap EDIT
-wait 100
 expect page 15
 tap EDIT
 wait 600
@@ -23,14 +15,13 @@ wait 100
 expect page 2
 tap EDIT
 wait 100
-tap EDIT
-wait 100
 expect page 15
 tap HOME
 wait 100
 expect page 0
-tap EDIT
+tap HOME
 wait 100
+expect page 1
 tap EDIT
 wait 100
 expect page 15
@@ -57,9 +48,19 @@ wait 100
 expect deep04 5
 tap SAVE
 wait 400
-expect page 0
+expect page 16
 expect scdeep4 5
-tap EDIT
+press SEL
+wait 50
+tap OCT+
+wait 100
+release SEL
+wait 100
+expect page 16
+tap ARP
+wait 100
+expect page 16
+tap ARP
 wait 100
 tap EDIT
 wait 100

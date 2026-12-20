@@ -19,7 +19,7 @@ expect fxmode 1
 tap EDIT
 wait 100
 expect fxmode 1
-expect page 1
+expect page 15
 tap FX
 wait 100
 expect fxmode 1
