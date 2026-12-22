@@ -15,7 +15,7 @@ volatile dr_ctl_t dr_ctl;
 /* each punch's knobs as they start: where the punch sounds as it did before it had them (K4: FADE, in and out, 0..10 s) */
 const uint8_t DR_PK_DEF[PU_N][4] = {
     {69, 45, 0, 7},     /* BURN: FUZZ, BITS */
-    {61, 40, 0, 18},     /* VOID: SOAK (the time it pours in), DRY (what is left of the sound), DARK */
+    {64, 64, 40, 18},    /* VOID: SINK (how fast and how far it falls), DUST (the original sound, glinting over it), DRY */
     {64, 57, 32, 7},    /* SHATTER: SIZE, REPEAT, REVERSE */
     {64, 64, 64, 64},    /* WARBLE: RATE (the pulse), DEPTH, WOW */
     {71, 64, 64, 28},    /* INFINITE: FALL (how fast it deepens), DARK, DRAG (the echoes pulled down) */
@@ -959,6 +959,19 @@ static float x_rms[DR_LAYERS], x_avg[DR_LAYERS];
 static float j_tangle;
 static float sub_lp2 = -3.0f, sub_ph, sub_g, hiss_lp, hiss_ph[3], hiss_crk;
 static float burn_ein, burn_eout, burn_g = 1.0f, void_lp[2], scr_fb[2], scr_base = 110.0f, scr_top = 220.0f;
+/* VOID's sinking: two read heads on each frozen reverb line, falling behind at the tape's rate, crossfaded */
+static float vk_back[4][2], vk_oct, vk_lp[2];
+/* and its dust: specks of the sound as it still is (the dry, before it was ducked), glinting over the sinking wash */
+#define VG_N 8
+typedef struct { float ph, dph, gl, gr; uint8_t on; } vgrain_t;
+static vgrain_t vgr[VG_N];
+static float vs_hp[2];
+/* the dust's echoes: a short line (0.37 s) of the specks alone; two taps, and an octave-up shifter in the feedback,
+ * so each speck climbs away as it repeats (in .bss: the pool is full) */
+#define VE_N 16384u
+static int16_t ve_buf[VE_N];
+static uint32_t ve_w;
+static float ve_d, ve_lp, ve_hp, ve_dm, ve_env;
 static float void_t, void_ref, void_wg = 1.0f, bus_env, wet_env, inf_depth, wb_lp[2], wb_pp;
 static float drop_g = 1.0f, flut_ph;
 static uint32_t drop_n;
@@ -1411,7 +1424,7 @@ void dr_render(float *lr, uint32_t n)
 #define PK(i, k) u7(E.pk[i][k])
     float bu_fz = 4.0f * fm_exp2f(PK(PU_BURN, 0) * 4.0f), bu_q = 64.0f * fm_exp2f(-PK(PU_BURN, 1) * 4.0f), bu_iq = 1.0f / bu_q;
     float bu_pre = bu_fz * clampf(0.12f / (burn_ein * 0.5f + 1e-4f), 1.0f, 30.0f);   /* (BURN as hard on a quiet input as a loud one) */
-    float vo_soak = 0.1f * fm_exp2f(PK(PU_VOID, 0) * 4.5f), vo_duck = 1.0f - PK(PU_VOID, 1) * 0.7f, vo_dark = PK(PU_VOID, 2);
+    float vo_soak = 0.45f, vo_sink = PK(PU_VOID, 0), vo_spl = PK(PU_VOID, 1), vo_duck = 1.0f - PK(PU_VOID, 2) * 0.7f;
     int sh_shift = (int)(PK(PU_SHATTER, 0) * 3.99f) - 2;
     uint32_t sh_reps = 1u + (uint32_t)(PK(PU_SHATTER, 1) * 12.0f);
     float sh_rev = PK(PU_SHATTER, 2);
@@ -1437,6 +1450,24 @@ void dr_render(float *lr, uint32_t n)
         void_t += bt;
         void_cap = void_t < vo_soak; void_hold = !void_cap;
     } else void_t = 0.0f;
+    /* VOID sinks: once frozen, the wash slows like tape running down, easing in, and falls (SINK: none; then up to
+     * 3 octaves, 12 s to 1.5 s an octave), then hangs down there */
+    float vk_on = 0.0f, vk_rate = 1.0f;
+    if (void_hold) {
+        float per = 12.0f * fm_exp2f(-vo_sink * 3.0f), ht = void_t - vo_soak, vo_dep = vo_sink * 3.0f;
+        float target = clampf(ht * ht / (ht + per * 0.5f) / per, 0.0f, vo_dep);   /* (slow at first, then steady) */
+        vk_oct += (target - vk_oct) * clampf(bt * 8.0f, 0.0f, 1.0f);
+        vk_on = clampf(ht * 6.0f, 0.0f, 1.0f) * vd;
+    } else if (vd <= 0.001f) {
+        vk_oct = 0.0f;
+        for (i = 0; i < 4; i++) { vk_back[i][0] = 12.0f; vk_back[i][1] = 12.0f + ((float)VLEN[i] - 24.0f) * 0.5f; }
+    }
+    vk_rate = fm_exp2f(-vk_oct);
+    /* and dust: as it sinks, specks of the sound as it was (its first pitch, airy) glint over it, more the further it
+     * has fallen (DUST: how many and how loud) */
+    float vs_prog = void_hold ? clampf(vk_oct * 1.5f, 0.0f, 1.0f) : 0.0f;   /* (all there by 2/3 of an octave down) */
+    float vs_dens = (3.0f + 60.0f * vs_prog) * vo_spl * (1.0f / 44100.0f);
+    float vs_g = (0.5f + 2.5f * vs_prog) * vo_spl * vd * (void_hold ? 1.0f : 0.0f);
     /* INFINITE, a black hole: everything poured into a reverb that loses nothing; held, it deepens (7 s): the dry
      * drains into it, the tail sinks octave on octave, darkens, and the echoes are dragged down */
     if ((punch >> PU_INFINITE) & 1u) inf_depth += bt / in_fall; else inf_depth -= bt / 1.5f;
@@ -1502,7 +1533,7 @@ void dr_render(float *lr, uint32_t n)
     if (vmod > 8.0f) vmod = 8.0f;                                 /* (the reads stay inside their lines) */
     vwet *= 1.0f - 0.5f * g_sd - 0.3f * g_th - 0.25f * g_inf;   /* (SHIMMER, THROW, INFINITE: as loud as before) */
     vwet *= 1.0f + (void_wg - 1.0f) * vd;                         /* VOID: the wash as loud as the sound it took */
-    float dry = (1.0f - vo_duck * vd) * (1.0f - 0.92f * idp), vlpk = (1.0f - in_dark * idp) * (1.0f - 0.9f * vo_dark * vd);
+    float dry = (1.0f - vo_duck * vd) * (1.0f - 0.92f * idp), vlpk = (1.0f - in_dark * idp) * (1.0f - 0.5f * vk_oct / 3.0f * vk_on);   /* (sinking, it darkens a little) */
     float vin = freeze ? 0.0f : 1.0f + 1.5f * g_inf;              /* (INFINITE: everything in, at once) */
     if (vd > 0.001f) vin = void_cap ? vin + 2.5f * vd : vin * (1.0f - vd);   /* VOID: soak, then nothing more */
     float burn = punch_g[0], shat = punch_g[2];
@@ -1680,7 +1711,25 @@ void dr_render(float *lr, uint32_t n)
             verb_prev[0] = verb_out[0]; verb_prev[1] = verb_out[1];
             void_lp[0] += ((o0 + o2) * 0.6f - void_lp[0]) * vlpk;   /* VOID darkens the wet */
             void_lp[1] += ((o1 + o3) * 0.6f - void_lp[1]) * vlpk;
-            verb_out[0] = void_lp[0] + sd_out * g_sd * sd_mix; verb_out[1] = void_lp[1] + sd_out * g_sd * sd_mix;
+            float wl = void_lp[0], wr = void_lp[1];
+            if (vk_on > 0.001f) {                                 /* VOID sinking: the frozen lines read slower */
+                float sk[4];
+                for (uint32_t k = 0; k < 4; k++) {
+                    float room = (float)VLEN[k] - 24.0f, acc = 0.0f;
+                    for (uint32_t h = 0; h < 2u; h++) {
+                        float b = vk_back[k][h] + (1.0f - vk_rate);
+                        if (b > 12.0f + room) b -= room;
+                        vk_back[k][h] = b;
+                        float u = (b - 12.0f) / room, w = u < 0.5f ? u * 2.0f : 2.0f - u * 2.0f;
+                        acc += vread(k, b) * w;
+                    }
+                    sk[k] = acc;
+                }
+                float kl = (sk[0] + sk[2]) * 0.6f, kr = (sk[1] + sk[3]) * 0.6f;
+                vk_lp[0] += (kl - vk_lp[0]) * vlpk; vk_lp[1] += (kr - vk_lp[1]) * vlpk;
+                wl += (vk_lp[0] * 1.7f - wl) * vk_on; wr += (vk_lp[1] * 1.7f - wr) * vk_on;
+            }
+            verb_out[0] = wl + sd_out * g_sd * sd_mix; verb_out[1] = wr + sd_out * g_sd * sd_mix;
         } else dly_in_acc = mi;
         float hk = half ? 0.5f : 1.0f;                           /* between the half-rate outputs (a frame late) */
         float dl = dly_prev[0] + (dly_out[0] - dly_prev[0]) * hk, dR = dly_prev[1] + (dly_out[1] - dly_prev[1]) * hk;
@@ -1689,6 +1738,53 @@ void dr_render(float *lr, uint32_t n)
         wet_env += ((fm_fabsf(vl) + fm_fabsf(vr)) * 0.5f * verb * 1.3f - wet_env) * 0.0005f;
         float oL = (x[0] + dl * echo) * dry * (1.0f - 0.45f * verb) + vl * verb * vwet;
         float oR = (x[1] + dR * echo) * dry * (1.0f - 0.45f * verb) + vr * verb * vwet;
+        if (vs_g > 0.001f) {                                      /* VOID's dust: specks of the dry, airy */
+            if (rndu(&rng_state) < vs_dens) for (uint32_t g = 0; g < VG_N; g++) if (!vgr[g].on) {
+                vgrain_t *q = &vgr[g];
+                float len = 300.0f + rndu(&rng_state) * rndu(&rng_state) * 3000.0f;   /* 7 .. 75 ms, mostly short */
+                q->ph = 0.0f; q->dph = 1.0f / len;
+                float pan = rndu(&rng_state), a = 0.3f + 0.7f * rndu(&rng_state);
+                a *= a;                                           /* (a few bright specks, most faint) */
+                q->gl = (1.0f - pan) * a; q->gr = pan * a;
+                q->on = 1;
+                break;
+            }
+            float el = 0.0f, er = 0.0f;
+            for (uint32_t g = 0; g < VG_N; g++) if (vgr[g].on) {
+                vgrain_t *q = &vgr[g];
+                float w = 4.0f * q->ph * (1.0f - q->ph);
+                w *= w;                                           /* (soft edges) */
+                el += w * q->gl; er += w * q->gr;
+                q->ph += q->dph;
+                if (q->ph >= 1.0f) q->on = 0;
+            }
+            vs_hp[0] += (x[0] - vs_hp[0]) * 0.04f; vs_hp[1] += (x[1] - vs_hp[1]) * 0.04f;   /* (the lows off, ~300 Hz) */
+            float sL = (x[0] - vs_hp[0]) * el * vs_g, sR = (x[1] - vs_hp[1]) * er * vs_g;
+            oL += sL * 0.6f; oR += sR * 0.6f;
+            ve_d = (sL + sR) * 0.5f;
+        } else { for (uint32_t g = 0; g < VG_N; g++) vgr[g].on = 0; ve_d = 0.0f; }
+        if (ve_d != 0.0f || ve_env > 1e-4f) {                    /* the dust's echoes: they ring on after VOID */
+            #define VE_AT(b) ((float)ve_buf[(ve_w - (b)) & (VE_N - 1u)] * (1.0f / 32767.0f))
+            float tl = VE_AT(11025u), tr = VE_AT(14553u);          /* 250 and 330 ms */
+            /* an octave up: two heads closing in at a sample a sample over 4096, each silent at its jump (crossfaded) */
+            ve_lp += 1.0f; if (ve_lp >= 4096.0f) ve_lp -= 4096.0f;
+            float up = 0.0f;
+            for (uint32_t h = 0; h < 2u; h++) {
+                float d = 4096.0f - ve_lp + (float)h * 2048.0f;
+                if (d > 4096.0f) d -= 4096.0f;
+                float u = d / 4096.0f, w = u < 0.5f ? u * 2.0f : 2.0f - u * 2.0f;
+                up += VE_AT(9000u + (uint32_t)d) * w;
+            }
+            float fb = (tl + tr) * 0.5f * 0.85f + up * 0.8f;     /* (about 8 s to die away) */
+            ve_hp += (fb - ve_hp) * 0.03f;                          /* (no lows build up) */
+            fb -= ve_hp;
+            ve_dm += (fb - ve_dm) * 0.55f; fb = ve_dm;            /* (and the highest dull a little each time) */
+            ve_buf[ve_w] = (int16_t)(clampf(ve_d + fb, -1.0f, 1.0f) * 32767.0f);
+            ve_w = (ve_w + 1u) & (VE_N - 1u);
+            ve_env += (fm_fabsf(tl) + fm_fabsf(tr) + fm_fabsf(ve_d) - ve_env) * 0.0005f;
+            oL += tl * 0.5f + up * 0.3f; oR += tr * 0.5f + up * 0.3f;
+            #undef VE_AT
+        }
         /* BURN: crushed fuzz, held to the level going in */
         burn_ein += (fm_fabsf(oL) + fm_fabsf(oR) - burn_ein) * 0.0008f;
         if (burn > 0.001f) {
@@ -1876,10 +1972,11 @@ void dr_render(float *lr, uint32_t n)
         if (dl_eout > 1e-5f) dl_gn += (clampf(0.6f * dl_ein / dl_eout, 0.03f, 1.2f) - dl_gn) * 0.2f;   /* (under the level in: a
                                                                                     * pinned wall and a sub sound louder than their level) */
     }
-    if (vd > 0.001f && wet_env > 1e-5f) {                        /* VOID's wash held at the level it took */
+    if (vd > 0.001f && wet_env > 1e-5f && !(void_hold && void_t > vo_soak + 0.3f)) {   /* VOID's wash: at the level it took
+                                                                                * (then left alone while it sinks) */
         float t = clampf(void_ref * 0.9f / (wet_env / (void_wg > 0.01f ? void_wg : 1.0f) + 1e-5f), 0.5f, 4.0f);
         void_wg += (t - void_wg) * (t < void_wg ? 0.3f : 0.05f);
-    } else void_wg = 1.0f;
+    } else if (vd <= 0.001f) void_wg = 1.0f;
     /* the decaying states, once a block: no denormals */
     for (li = 0; li < DR_LAYERS; li++) {
         layer_t *l = &L[li];
@@ -1891,7 +1988,7 @@ void dr_render(float *lr, uint32_t n)
         }
     }
     for (i = 0; i < 4; i++) FL(verb_lp[i]);
-    for (i = 0; i < 2; i++) { FL(fl[i].ic1); FL(fl[i].ic2); FL(dc_x[i]); FL(dc_y[i]); FL(verb_out[i]); FL(dly_out[i]); FL(hold[i]); FL(void_lp[i]); }
+    for (i = 0; i < 2; i++) { FL(fl[i].ic1); FL(fl[i].ic2); FL(dc_x[i]); FL(dc_y[i]); FL(verb_out[i]); FL(dly_out[i]); FL(hold[i]); FL(void_lp[i]); FL(vs_hp[i]); } FL(ve_hp); FL(ve_dm); FL(ve_env);
     FL(dly_lp); FL(dly_hp); FL(burn_eout); FL(hiss_crk); FL(sd_out); FL(pg_out); FL(pg_ref); FL(sd_hp); FL(ol_lp); FL(ol_env); FL(verb_lvl); FL(scr_fb[0]); FL(scr_fb[1]); FL(wb_lp[0]); FL(wb_lp[1]);
     /* the meters and the scope */
     {

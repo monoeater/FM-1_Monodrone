@@ -362,7 +362,7 @@ static const char *const PUNCH_NAME[PU_N] = {"BURN", "VOID", "SHATTER", "WARBLE"
                                               "RING", "DECIMATE", "GATE", "SCREAM", "ROTATE"};
 /* a punch's own knobs, while its key is held (drone_dsp.c DR_PK_DEF) */
 static const char *const PUNCH_K[PU_N][4] = {
-    {"FUZZ", "BITS", 0, "FADE"}, {"SOAK", "DRY", "DARK", "FADE"}, {"SIZE", "REPEAT", "REVERSE", "FADE"},
+    {"FUZZ", "BITS", 0, "FADE"}, {"SINK", "DUST", "DRY", "FADE"}, {"SIZE", "REPEAT", "REVERSE", "FADE"},
     {"RATE", "DEPTH", "WOW", "FADE"}, {"FALL", "DARK", "DRAG", "FADE"}, {"MIX", "FEED", 0, "FADE"},
     {"FDBK", "ECHO", 0, "FADE"}, {"FREQ", "WOBBLE", "MIX", "FADE"}, {"RATE", "BITS", 0, "FADE"},
     {"SPEED", "DEPTH", 0, "FADE"}, {"PITCH", "FDBK", "DRIVE", "FADE"}, {"SPEED", "WOBBLE", 0, "FADE"}};
