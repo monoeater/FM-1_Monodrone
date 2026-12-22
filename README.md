@@ -36,6 +36,31 @@ sh tests/run_tests.sh      # its scripted tests (app/tests/)
 Releases are built and attested on GitHub by the shared FM-1 builder (`.github/workflows/release.yml`): push a tag
 `vX.Y` and the workflow builds, tests, attests and publishes the release, then the site on GitHub Pages.
 
+### Browser emulator on Windows
+
+Use the recursive clone and patch steps above. Install Python 3 with Pillow (`python -m pip install Pillow`)
+and activate a Windows Emscripten SDK that provides `emcc.exe`. From the repository root, run
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\run-emulator.ps1
+```
+
+The launcher rebuilds the emulator and opens it on localhost. Press Ctrl+C to stop it.
+Use `-NoBrowser` to print the URL without opening a tab, `-Port 8001` to choose a port, or
+`-Verbose` to show the selected tools. If the port is busy, the launcher picks a free one.
+
+Set any of these environment variables in PowerShell to override discovery, for example
+`$env:FM1_PYTHON = 'C:\Tools\Python\python.exe'`.
+
+| Variable | Set it to | Default search |
+| --- | --- | --- |
+| `FM1_BASE` | Prepared fm1-base directory | `base`, then `app\build\local-src\base` |
+| `FM1_PYTHON` | Python executable with Pillow and RAQM support | Project `.venv`, PATH, user Miniconda, then `py.exe` |
+| `EMSDK` | SDK root containing `upstream\emscripten\emcc.exe` | PATH, then `build\emsdk` |
+| `FM1_FONT_LIBS` | Directory containing `libfribidi-0.dll` if Pillow needs it for RAQM | System search paths, then the user GIMP 3 installation |
+
+### Repository layout
+
 - `app/` the firmware: `app.c` (controls, pages, scenes, screen), `drone_dsp.c` (the sound), `land.h` (the places)
 - `app/tests/` scripted tests for the host simulator
 - `tools/` offline renderers and the stress test; `art/frames/` every place's frames to edit
