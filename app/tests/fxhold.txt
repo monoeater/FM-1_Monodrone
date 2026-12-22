@@ -1,0 +1,29 @@
+# a latched punch held and its knobs turned stays latched (and on while held); tapped, it unlatches on release
+wait 1000
+tap FX
+wait 100
+tapkey 1
+tapkey 1
+wait 100
+expect latched 1
+key 1 down
+wait 100
+expect punch 1
+turn K1 5
+wait 100
+expect punch 1
+key 1 up
+wait 400
+expect latched 1
+expect punch 1
+key 1 down
+wait 100
+expect punch 1
+key 1 up
+wait 100
+expect latched 0
+expect punch 0
+wait 400
+tapkey 1
+wait 100
+expect latched 0

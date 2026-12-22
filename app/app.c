@@ -6,7 +6,7 @@
  * The panel (NOTES.md has the whole of it):
  *   white keys   the selected layer's pitch, and on; the same key again: off. More keys held: the next layers
  *   black keys   F#3..A#4 the selected layer's engine (8); C#5 BURN, D#5 VOID, F#5 SHATTER (held; tapped twice:
- *                latched until tapped again)
+ *                latched until tapped again; held and its knobs turned, it stays latched)
  *   SELECT       the layer (1..4)      ALGO   its engine      PRESET   the scene (1..16)
  *   K1..K4       the page's four
  *   HOME LAYER   EDIT/ENV SHAPE   GLO MIX (again: PAN)   FX the effects (again: the next page)   LFO WEATHER
@@ -385,6 +385,7 @@ static struct {
     uint8_t pedit, pback;                /* the punch whose knobs show (its key held, FX mode; 0: none), the page before */
     uint16_t ptwist;                     /* punches whose knobs were turned while held: no 2 s latch */                   /* HOME held turned SELECT: its release is not LAYER */                      /* the effects page FX mode shows */
     uint16_t punch_latch, punch_skip;     /* latched; held but let go of (a tap that unlatched) */
+    uint16_t punch_unl;                   /* latched, pressed again: off when let go, unless its knobs were turned */
     uint32_t punch_tap[PU_N];
     uint32_t save_t, sel_used, save_used, edit_t, reset_ask;
     uint8_t rn, rn_pos;                  /* renaming the scene (SAVE pressed twice): the cursor */
@@ -837,7 +838,7 @@ static void input(void)
     if ((((bdown >> B_GLO) & 1u) && ((btn >> B_FX) & 1u)) || (((bdown >> B_FX) & 1u) && ((btn >> B_GLO) & 1u))) {
         /* FX + GLO (either first): every latched punch off at once; the page stays */
         if ((bdown >> B_FX) & 1u) ui.page = glo_prev;   /* (GLO went first: back off its MIX page) */
-        ui.punch_latch = 0; ui.punch_skip = 0;
+        ui.punch_latch = 0; ui.punch_skip = 0; ui.punch_unl = 0;
         app_say("FX", "ALL OFF");
         bdown &= ~((1u << B_FX) | (1u << B_GLO));
     }
@@ -861,7 +862,7 @@ static void input(void)
     for (i = 0; i < PU_N; i++) {
         uint32_t bit = 1u << PUNCH_KEY[i], pb = 1u << i;
         if (kdown & bit & ui.pkeys) {
-            if (ui.punch_latch & pb) { ui.punch_latch &= (uint16_t)~pb; app_say(PUNCH_NAME[i], "OFF"); ui.punch_skip |= (uint16_t)pb; }
+            if (ui.punch_latch & pb) { ui.punch_unl |= (uint16_t)pb; app_say(PUNCH_NAME[i], ""); }   /* (decided on release) */
             else if (now - ui.punch_tap[i] < 350u) { ui.punch_latch |= (uint16_t)pb; app_say(PUNCH_NAME[i], "LATCHED"); }
             else app_say(PUNCH_NAME[i], "");
             ui.punch_tap[i] = now;
@@ -869,7 +870,13 @@ static void input(void)
             if (ui.page != PG_PUNCH) ui.pback = ui.page;         /* its knobs on K1..K3 while it is held */
             ui.pedit = (uint8_t)(i + 1u); ui.page = PG_PUNCH; ui.redraw = 1;
         }
-        if (kup & bit) ui.punch_skip &= (uint16_t)~pb;
+        if (kup & bit) {
+            ui.punch_skip &= (uint16_t)~pb;
+            if (ui.punch_unl & pb) {          /* a latched punch let go: a tap unlatches it; its knobs turned, it stays */
+                ui.punch_unl &= (uint16_t)~pb;
+                if (!(ui.ptwist & pb)) { ui.punch_latch &= (uint16_t)~pb; ui.punch_tap[i] = 0; app_say(PUNCH_NAME[i], "OFF"); }
+            }
+        }
         else if ((keys & ui.pkeys & bit) && !(ui.punch_latch & pb) && !(ui.punch_skip & pb) && !(ui.ptwist & pb) &&
                  now - ui.punch_tap[i] >= 2000u) {
             ui.punch_latch |= (uint16_t)pb;                      /* held 2 s: latched */
